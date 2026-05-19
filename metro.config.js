@@ -3,10 +3,11 @@ const path = require('path');
 
 const config = getDefaultConfig(__dirname);
 
-// Fix: expo-web-browser package is missing/broken after pnpm lockfile update (dependabot bump)
-// Redirect all imports of expo-web-browser to our no-op stub
+// Fix: broken package entry points after pnpm lockfile update (dependabot bump)
+// Redirect broken package imports to our no-op stubs so the build can proceed.
 const STUB_MAP = {
-  'expo-web-browser': path.resolve(__dirname, 'stubs/expo-web-browser.js'),
+  'expo-web-browser':  path.resolve(__dirname, 'stubs/expo-web-browser.js'),
+  'expo-auth-session': path.resolve(__dirname, 'stubs/expo-auth-session.js'),
 };
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
