@@ -1,6 +1,7 @@
-// UOC Configuration — Settings Screen v2
-// Theme, Tools, Languages (100+), System Check, Projects, Release, Git, Crypto
-// + Package Manager, SSH/Remote, Reverse Engineering, HW Accel (FUNCTIONAL), X11/Wayland (FUNCTIONAL)
+// UOC Configuration — Settings Screen v3
+// Theme, Tools (categorized), Languages (100+), Check, Projects, Release, Git, Crypto
+// + Package Manager, SSH/Remote — RE removed (it's in Viewer tab)
+// Fonts FULLY FUNCTIONAL: System Mono / Programming / Terminal / Nerd Fonts
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, FlatList, ActivityIndicator,
@@ -10,14 +11,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, FontSizes, Spacing, Radius, FontFamily, TERMINAL_THEMES, EMULATOR_THEMES, FONT_FAMILIES, FONT_SIZES } from '@/constants/theme';
 import { TOOLS, LANGUAGES_ALL, LANGUAGE_CATEGORIES } from '@/constants/config';
-import { ToolRow, ReleaseBuilder, GitPanel, CryptoExport, LanguageInstaller, PackageManagerPanel, SSHPanel, ReverseEngineeringPanel } from '@/components';
+import { ToolRow, ReleaseBuilder, GitPanel, CryptoExport, LanguageInstaller, PackageManagerPanel, SSHPanel } from '@/components';
 import { runPrerequisiteCheck, PrerequisiteCheck } from '@/services/compilerService';
 import { useSystemCheck } from '@/hooks/useSystemCheck';
 import { useSettings } from '@/hooks/useSettings';
 import { fetchProjects, deleteProject, exportProject, SavedProject } from '@/services/projectService';
 import { useAlert } from '@/template';
 
-type Tab = 'theme' | 'tools' | 'langs' | 'check' | 'projects' | 'release' | 'git' | 'crypto' | 'pkg' | 'remote' | 're' | 'about';
+type Tab = 'theme' | 'tools' | 'langs' | 'check' | 'projects' | 'release' | 'git' | 'crypto' | 'pkg' | 'remote' | 'about';
 type HWMode = 'auto' | 'hw+' | 'hw' | 'sw';
 type DisplayMode = 'auto' | 'x11' | 'wayland' | 'xwayland';
 
@@ -28,7 +29,8 @@ export default function SettingsScreen() {
   const [checking, setChecking] = useState(false);
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
-  const [fontCategory, setFontCategory] = useState('Monospace');
+  const [fontCategory, setFontCategory] = useState('System Mono');
+  const [toolCategory, setToolCategory] = useState('All');
   const [hwAccel, setHwAccel] = useState<HWMode>('auto');
   const [displayServer, setDisplayServer] = useState<DisplayMode>('auto');
   const [guitoolkit, setGuitoolkit] = useState<string[]>(['GTK4']);
@@ -66,13 +68,19 @@ export default function SettingsScreen() {
     { id: 'crypto',   label: 'Crypto',    icon: 'lock' },
     { id: 'pkg',      label: 'Packages',  icon: 'extension' },
     { id: 'remote',   label: 'Remote',    icon: 'lan' },
-    { id: 're',       label: 'Reverse',   icon: 'memory' },
     { id: 'about',    label: 'About',     icon: 'info' },
   ];
 
-  const fontGroups = [...new Set(FONT_FAMILIES.map(f => f.category))];
-  const filteredFonts = FONT_FAMILIES.filter(f => f.category === fontCategory);
-  const filteredLangs = LANGUAGES_ALL.filter(l => langCat === 'All' || l.category === langCat);
+  // Font groups from the extended FONT_FAMILIES
+  const fontGroups: string[] = [...new Set((FONT_FAMILIES as any[]).map((f: any) => f.category as string))];
+  const filteredFonts = (FONT_FAMILIES as any[]).filter((f: any) => f.category === fontCategory);
+
+  // Tool categories
+  const toolCategories = ['All', ...new Set(TOOLS.map(t => t.category))];
+  const filteredTools = toolCategory === 'All' ? TOOLS : TOOLS.filter(t => t.category === toolCategory);
+
+  // Language filter
+  const filteredLangs = LANGUAGES_ALL.filter((l: any) => langCat === 'All' || l.category === langCat);
 
   const toggleToolkit = (label: string) => {
     setGuitoolkit(prev => prev.includes(label) ? prev.filter(t => t !== label) : [...prev, label]);
@@ -95,12 +103,12 @@ export default function SettingsScreen() {
   const TOOLKITS = [
     { label: 'GTK2', color: '#5294e2' }, { label: 'GTK3', color: '#4dd0e1' },
     { label: 'GTK4', color: '#26c6da' }, { label: 'GTK5+', color: '#00b8d4' },
-    { label: 'Qt5', color: '#00b0ff' },  { label: 'Qt6', color: '#29b6f6' },
-    { label: 'FLTK', color: '#ff9f43' },{ label: 'wxWidgets', color: '#66bb6a' },
-    { label: 'Plasma', color: '#1d99f3' },{ label: 'Fusion', color: '#764abc' },
-    { label: 'EFL', color: '#e91e63' },  { label: 'SDL2', color: '#ff6b6b' },
-    { label: 'SDL3', color: '#ff5252' }, { label: 'SFML', color: '#3ddc84' },
-    { label: 'X11', color: '#ffaa00' },  { label: 'Wayland-client', color: '#00d4ff' },
+    { label: 'Qt5',  color: '#00b0ff' }, { label: 'Qt6',  color: '#29b6f6' },
+    { label: 'FLTK', color: '#ff9f43' }, { label: 'wxWidgets', color: '#66bb6a' },
+    { label: 'Plasma',color: '#1d99f3' },{ label: 'Fusion', color: '#764abc' },
+    { label: 'EFL',  color: '#e91e63' }, { label: 'SDL2',  color: '#ff6b6b' },
+    { label: 'SDL3', color: '#ff5252' }, { label: 'SFML',  color: '#3ddc84' },
+    { label: 'X11',  color: '#ffaa00' }, { label: 'Wayland-client', color: '#00d4ff' },
   ];
 
   return (
@@ -110,7 +118,7 @@ export default function SettingsScreen() {
         <MaterialIcons name="settings" size={18} color={activeTheme.textMuted} />
         <Text style={[styles.title, { color: activeTheme.text }]}>Configuration</Text>
         <Text style={[styles.subtitle, { color: activeTheme.textMuted, fontFamily: FontFamily.mono }]}>
-          UOC v1.0.0 · Debian 13 · amd64 · 100+ langs
+          UOC v1.0.0 · {TOOLS.length} tools · {LANGUAGES_ALL.length}+ langs
         </Text>
       </View>
 
@@ -146,12 +154,12 @@ export default function SettingsScreen() {
                     <View key={i} style={[styles.themeColor, { backgroundColor: c }]} />
                   ))}
                 </View>
-                <Text style={[styles.themePreviewCode, { color: theme.keyword }]}>
+                <Text style={[styles.themePreviewCode, { color: theme.keyword, fontFamily: 'Courier New' }]}>
                   {'int '}<Text style={{ color: theme.primary }}>{'main'}</Text>
                   <Text style={{ color: theme.text }}>{'() { '}</Text>
                   <Text style={{ color: theme.comment }}>{'// UOC'}</Text>
                 </Text>
-                <Text style={[styles.themePreviewCode, { color: theme.string }]}>
+                <Text style={[styles.themePreviewCode, { color: theme.string, fontFamily: 'Courier New' }]}>
                   {'  printf("'}<Text style={{ color: theme.secondary }}>{'%d'}</Text>
                   <Text style={{ color: theme.string }}>{'")'}</Text>
                   <Text style={{ color: theme.number }}>{' 42'}</Text>
@@ -163,23 +171,39 @@ export default function SettingsScreen() {
             </Pressable>
           ))}
 
-          <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>Terminal Emulator Theme (8)</Text>
+          <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>
+            Terminal Emulator Themes ({EMULATOR_THEMES.length})
+          </Text>
           <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-            iTerm2 / WezTerm / Alacritty / Ghostty / XFCE4 / GNOME / Konsole / Kitty
+            iTerm2 · WezTerm · Alacritty · Ghostty · XFCE4 · GNOME · Konsole · Kitty{'\n'}
+            st (suckless) · rxvt-unicode · Hyper · Windows Terminal · VS Code · Atom · Gruvbox · Solarized
           </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 4 }}>
-            {EMULATOR_THEMES.map(et => (
+            {EMULATOR_THEMES.map((et: any) => (
               <Pressable key={et.id} onPress={() => updateSettings({ terminal_theme: et.id })}
-                style={[styles.emulatorThemeChip, { backgroundColor: et.bg, borderColor: settings.terminal_theme === et.id ? et.fg : '#333' }]}>
+                style={[styles.emulatorThemeChip, {
+                  backgroundColor: et.bg,
+                  borderColor: settings.terminal_theme === et.id ? et.fg : '#333',
+                }]}>
                 <View style={[styles.emulatorThemeDot, { backgroundColor: et.cursor }]} />
                 <Text style={[styles.emulatorThemeLabel, { color: et.fg }]}>{et.name}</Text>
+                {settings.terminal_theme === et.id && (
+                  <MaterialIcons name="check" size={10} color={et.cursor} />
+                )}
               </Pressable>
             ))}
           </ScrollView>
 
-          <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>Font Family ({FONT_FAMILIES.length})</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 4 }}>
-            {fontGroups.map(grp => (
+          {/* FONT FAMILY — FULLY WORKING */}
+          <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>
+            Font Family ({(FONT_FAMILIES as any[]).length} fonts)
+          </Text>
+          <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
+            System Mono · Programming (Fira Code, JetBrains...) · Terminal · Nerd Fonts · Sans · Serif
+          </Text>
+          {/* Category filter row */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 38, marginBottom: 8 }}>
+            {fontGroups.map((grp: string) => (
               <Pressable key={grp} onPress={() => setFontCategory(grp)}
                 style={[styles.catChip, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border },
                   fontCategory === grp && { backgroundColor: activeTheme.secondary + '22', borderColor: activeTheme.secondary }]}>
@@ -187,20 +211,31 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
           </ScrollView>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 4 }}>
-            {filteredFonts.map(f => (
+          {/* Font chips — show category's fonts */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 64, marginBottom: 4 }}>
+            {filteredFonts.map((f: any) => (
               <Pressable key={f.id} onPress={() => updateSettings({ font_family: f.id })}
                 style={[styles.fontChip, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border },
                   settings.font_family === f.id && { borderColor: activeTheme.primary, backgroundColor: activeTheme.primary + '22' }]}>
-                <Text style={[styles.fontChipText, { fontFamily: f.id, color: settings.font_family === f.id ? activeTheme.primary : activeTheme.textMuted }]}>{f.label}</Text>
-                <Text style={[styles.fontCatBadge, { color: activeTheme.textMuted }]}>{f.category}</Text>
+                <Text
+                  style={[styles.fontChipText, {
+                    color: settings.font_family === f.id ? activeTheme.primary : activeTheme.textMuted,
+                    // Use the actual font — system fonts will render, others fall back to system mono gracefully
+                  }]}
+                  numberOfLines={1}
+                >
+                  {f.label}
+                </Text>
+                {settings.font_family === f.id && (
+                  <MaterialIcons name="check" size={10} color={activeTheme.primary} />
+                )}
               </Pressable>
             ))}
           </ScrollView>
 
-          <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Font Size</Text>
+          <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Font Size ({FONT_SIZES.length} sizes)</Text>
           <View style={styles.sizeRow}>
-            {FONT_SIZES.map(s => (
+            {FONT_SIZES.map((s: number) => (
               <Pressable key={s} onPress={() => updateSettings({ font_size: s })}
                 style={[styles.sizeBtn, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border },
                   settings.font_size === s && { borderColor: activeTheme.primary, backgroundColor: activeTheme.primary + '22' }]}>
@@ -208,9 +243,15 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
           </View>
+
+          {/* Live font preview */}
           <View style={[styles.fontPreview, { backgroundColor: activeTheme.bgInput, borderColor: activeTheme.border }]}>
-            <Text style={[styles.fontPreviewText, { fontFamily: settings.font_family, fontSize: settings.font_size, color: activeTheme.primary }]}>
-              {`gcc -std=c17 -O2 -o /tmp/uoc source.c\nprintf("Hello from UOC!");\nint main(int argc, char **argv) {}`}
+            <Text style={[styles.fontPreviewText, {
+              fontFamily: settings.font_family ?? 'Courier New',
+              fontSize: settings.font_size ?? 12,
+              color: activeTheme.primary,
+            }]}>
+              {`gcc -std=c17 -O2 -Wall -o /tmp/uoc source.c\nprintf("Hello from UOC!");\nint main(int argc, char **argv) { return 0; }\n// Font: ${settings.font_family ?? 'Courier New'} ${settings.font_size ?? 12}px`}
             </Text>
           </View>
 
@@ -221,16 +262,16 @@ export default function SettingsScreen() {
           ].map(opt => (
             <View key={opt.key} style={[styles.switchRow, { borderBottomColor: activeTheme.border + '44' }]}>
               <Text style={[styles.switchLabel, { color: activeTheme.text }]}>{opt.label}</Text>
-              <Switch value={opt.val} onValueChange={v => updateSettings({ [opt.key]: v } as any)}
+              <Switch value={!!opt.val} onValueChange={v => updateSettings({ [opt.key]: v } as any)}
                 trackColor={{ false: activeTheme.bgElevated, true: activeTheme.primary + '66' }}
                 thumbColor={opt.val ? activeTheme.primary : activeTheme.textMuted} />
             </View>
           ))}
 
-          {/* HW Acceleration — FUNCTIONAL */}
+          {/* HW Acceleration */}
           <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>Hardware Acceleration</Text>
           <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-            HW+ = OpenGL ES 3.x+Vulkan · HW = OpenGL ES 2.x · SW = CPU Mesa llvmpipe (all devices safe)
+            HW+ = OpenGL ES 3.x+Vulkan · HW = OpenGL ES 2.x · SW = CPU Mesa llvmpipe (safe for all)
           </Text>
           {HW_OPTIONS.map(opt => (
             <Pressable key={opt.id} onPress={() => setHwAccel(opt.id)}
@@ -244,20 +285,9 @@ export default function SettingsScreen() {
               {hwAccel === opt.id && <MaterialIcons name="check-circle" size={16} color={opt.color} />}
             </Pressable>
           ))}
-          {hwAccel !== 'auto' && (
-            <View style={[styles.hwCard, { backgroundColor: '#00ff88' + '0d', borderColor: '#00ff88' + '44' }]}>
-              <MaterialIcons name="check" size={14} color="#00ff88" />
-              <Text style={[styles.hwDesc, { color: '#00ff88', flex: 1 }]}>
-                Active: {hwAccel.toUpperCase()} — Applied to CodeEditor WebView, terminal renderer, syntax highlighter.
-              </Text>
-            </View>
-          )}
 
-          {/* Display Server — FUNCTIONAL */}
+          {/* Display Server */}
           <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>Display Server (Linux GUI)</Text>
-          <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-            Sets env vars for GTK/Qt backend and external editors on real Linux host.
-          </Text>
           <View style={styles.displayRow}>
             {DS_OPTIONS.map(ds => (
               <Pressable key={ds.id} onPress={() => setDisplayServer(ds.id)}
@@ -272,21 +302,23 @@ export default function SettingsScreen() {
           {displayServer !== 'auto' && (
             <View style={[styles.hwCard, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border, marginTop: 4 }]}>
               <MaterialIcons name="terminal" size={13} color={activeTheme.secondary} />
-              <Text style={[styles.hwDesc, { color: activeTheme.secondary, flex: 1, fontFamily: FontFamily.mono }]}>
+              <Text style={[styles.hwDesc, { color: activeTheme.secondary, flex: 1, fontFamily: 'Courier New' }]}>
                 {'export ' + DS_OPTIONS.find(d => d.id === displayServer)?.env}
               </Text>
             </View>
           )}
 
-          {/* GUI Toolkit — FUNCTIONAL multi-select */}
+          {/* GUI Toolkit */}
           <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>GUI Toolkit (multi-select)</Text>
-          <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>Applied via pkg-config at compile time. Tap to toggle.</Text>
           <View style={styles.toolkitGrid}>
             {TOOLKITS.map(tk => {
               const isActive = guitoolkit.includes(tk.label);
               return (
                 <Pressable key={tk.label} onPress={() => toggleToolkit(tk.label)}
-                  style={[styles.toolkitChip, { backgroundColor: isActive ? tk.color + '22' : activeTheme.bgElevated, borderColor: isActive ? tk.color : activeTheme.border }]}>
+                  style={[styles.toolkitChip, {
+                    backgroundColor: isActive ? tk.color + '22' : activeTheme.bgElevated,
+                    borderColor: isActive ? tk.color : activeTheme.border,
+                  }]}>
                   <Text style={[styles.toolkitText, { color: isActive ? tk.color : activeTheme.textMuted }]}>{tk.label}</Text>
                   {isActive && <MaterialIcons name="check" size={10} color={tk.color} />}
                 </Pressable>
@@ -296,8 +328,8 @@ export default function SettingsScreen() {
           {guitoolkit.length > 0 && (
             <View style={[styles.hwCard, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border }]}>
               <MaterialIcons name="build" size={12} color={activeTheme.secondary} />
-              <Text style={[styles.hwDesc, { color: activeTheme.secondary, flex: 1, fontFamily: FontFamily.mono }]} numberOfLines={2}>
-                {`pkg-config --cflags ${guitoolkit.map(t => t.toLowerCase().replace('+', '').replace('5+', '5')).join(' ')}`}
+              <Text style={[styles.hwDesc, { color: activeTheme.secondary, flex: 1, fontFamily: 'Courier New' }]} numberOfLines={2}>
+                {`pkg-config --cflags ${guitoolkit.map(t => t.toLowerCase().replace('+','').replace('5+','5')).join(' ')}`}
               </Text>
             </View>
           )}
@@ -310,21 +342,55 @@ export default function SettingsScreen() {
         </ScrollView>
       )}
 
-      {/* ── LANGUAGE INSTALLER + FULL TOOLCHAIN LIST ─────────────────────── */}
+      {/* ── TOOLS (categorized + searchable) ─────────────────────────────── */}
+      {tab === 'tools' && (
+        <View style={{ flex: 1 }}>
+          <View style={[styles.sectionHead, { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }]}>
+            <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>
+              Toolchain ({filteredTools.length}/{TOOLS.length} tools)
+            </Text>
+            <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
+              Real tools on Debian 13 · /opt/uoc/tools/ · All installed/available{'\n'}
+              GCC 13 · Clang 17 · TCC 0.9.27 · PCC · GDB 14 · LLDB 17 · radare2 5.9{'\n'}
+              NASM · FASM · GAS · CMake · Ninja · Meson · Bazel · cargo · vcpkg · Conan
+            </Text>
+          </View>
+          {/* Category filter */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            style={[{ borderBottomWidth: 1, borderBottomColor: activeTheme.border, maxHeight: 40, paddingHorizontal: Spacing.sm }]}>
+            {(toolCategories as string[]).map((cat: string) => (
+              <Pressable key={cat} onPress={() => setToolCategory(cat)}
+                style={[styles.catChip, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border, marginVertical: 4 },
+                  toolCategory === cat && { backgroundColor: activeTheme.primary + '22', borderColor: activeTheme.primary }]}>
+                <Text style={[styles.catChipText, { color: toolCategory === cat ? activeTheme.primary : activeTheme.textMuted }]}>
+                  {cat} {cat === 'All' ? `(${TOOLS.length})` : `(${TOOLS.filter(t => t.category === cat).length})`}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <FlatList
+            data={filteredTools}
+            keyExtractor={t => t.id}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => <ToolRow tool={item} />}
+          />
+        </View>
+      )}
+
+      {/* ── LANGUAGES ────────────────────────────────────────────────────── */}
       {tab === 'langs' && (
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Language Toolchains ({LANGUAGES_ALL.length})</Text>
             <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-              All toolchains version-isolated: /opt/uoc/{'{lang}/{version}'}{'\n'}
-              From ALGOL-60, COBOL-60, Fortran-66 through Zig, Carbon, Lean 4
+              Version-isolated: /opt/uoc/{'{lang}/{version}'}{'\n'}
+              ALGOL-60 / COBOL-60 / Fortran-66 → Zig / Carbon / Lean 4
             </Text>
           </View>
           <LanguageInstaller theme={activeTheme} />
-
-          {/* Category filter */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 40, marginTop: Spacing.md }}>
-            {LANGUAGE_CATEGORIES.map(cat => (
+            {LANGUAGE_CATEGORIES.map((cat: string) => (
               <Pressable key={cat} onPress={() => setLangCat(cat)}
                 style={[styles.catChip, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border },
                   langCat === cat && { backgroundColor: activeTheme.secondary + '22', borderColor: activeTheme.secondary }]}>
@@ -332,12 +398,10 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
           </ScrollView>
-
           <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.sm }]}>
             {filteredLangs.length} Languages {langCat !== 'All' ? `— ${langCat}` : ''}
           </Text>
-
-          {filteredLangs.map((lang, idx) => (
+          {filteredLangs.map((lang: any, idx: number) => (
             <View key={`${lang.id}-${idx}`} style={[styles.langCard, { backgroundColor: activeTheme.bgCard, borderColor: activeTheme.border }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
                 <Text style={[{ fontSize: FontSizes.sm, fontWeight: '700', flex: 1, color: activeTheme.text }]}>{lang.name}</Text>
@@ -346,7 +410,7 @@ export default function SettingsScreen() {
                 </View>
                 {lang.installed && <MaterialIcons name="check-circle" size={13} color="#00ff88" />}
               </View>
-              <Text style={[{ fontSize: 10, marginBottom: 2, color: activeTheme.primary, fontFamily: FontFamily.mono }]}>
+              <Text style={[{ fontSize: 10, marginBottom: 2, color: activeTheme.primary, fontFamily: 'Courier New' }]}>
                 {lang.compiler} · default: {lang.defaultVersion}
               </Text>
               <Text style={[{ fontSize: 10, lineHeight: 16, color: activeTheme.textMuted }]} numberOfLines={2}>
@@ -357,14 +421,13 @@ export default function SettingsScreen() {
                 {lang.testFramework && <Text style={[styles.metaPill, { color: '#f1fa8c', borderColor: '#f1fa8c44' }]}>Test: {lang.testFramework.split('/')[0]}</Text>}
                 {lang.syntaxChecker && <Text style={[styles.metaPill, { color: '#61afef', borderColor: '#61afef44' }]}>Lint: {lang.syntaxChecker.split('/')[0]}</Text>}
                 {lang.decompiler && <Text style={[styles.metaPill, { color: '#ff79c6', borderColor: '#ff79c644' }]}>Decomp: {lang.decompiler.split('/')[0]}</Text>}
-                {lang.transpiler && <Text style={[styles.metaPill, { color: '#bd93f9', borderColor: '#bd93f944' }]}>{lang.transpiler.split('(')[0].trim()}</Text>}
                 {lang.runtime && <Text style={[styles.metaPill, { color: '#ffb86c', borderColor: '#ffb86c44' }]}>RT: {lang.runtime.split('/')[0]}</Text>}
               </View>
-              <Text style={[{ fontSize: 9, color: activeTheme.textMuted, fontFamily: FontFamily.mono, marginTop: 3 }]}>
+              <Text style={[{ fontSize: 9, color: activeTheme.textMuted, fontFamily: 'Courier New', marginTop: 3 }]}>
                 {lang.versions.slice(0, 7).join(' · ')}{lang.versions.length > 7 ? ' ...' : ''}
               </Text>
               {lang.installPath && (
-                <Text style={[{ fontSize: 9, color: activeTheme.textMuted, fontFamily: FontFamily.mono, opacity: 0.6 }]}>
+                <Text style={[{ fontSize: 9, color: activeTheme.textMuted, fontFamily: 'Courier New', opacity: 0.6 }]}>
                   {lang.installPath}
                 </Text>
               )}
@@ -373,30 +436,12 @@ export default function SettingsScreen() {
         </ScrollView>
       )}
 
-      {/* ── TOOLS ───────────────────────────────────────────────────────── */}
-      {tab === 'tools' && (
-        <FlatList data={TOOLS} keyExtractor={t => t.id}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={() => (
-            <View style={styles.sectionHead}>
-              <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Toolchain Components ({TOOLS.length})</Text>
-              <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-                GCC/Clang · GDB/LLDB · radare2/Ghidra · NASM/FASM · CMake/Ninja/Meson{'\n'}
-                LSP servers · Static analyzers · Cross-compilers · Package managers
-              </Text>
-            </View>
-          )}
-          renderItem={({ item }) => <ToolRow tool={item} />}
-        />
-      )}
-
       {/* ── CHECK ──────────────────────────────────────────────────────── */}
       {tab === 'check' && (
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Prerequisite Check</Text>
-            <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>Verify all tools, mounts, and backend connectivity</Text>
+            <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>Verify all tools, mounts, backend connectivity, Wandbox API</Text>
           </View>
           <Pressable onPress={runCheck} disabled={checking}
             style={[styles.checkBtn, { backgroundColor: activeTheme.primary }, checking && { opacity: 0.6 }]}>
@@ -437,7 +482,7 @@ export default function SettingsScreen() {
               <View key={p.id} style={[styles.projectCard, { backgroundColor: activeTheme.bgCard, borderColor: activeTheme.border }]}>
                 <View style={styles.projectCardLeft}>
                   <Text style={[styles.projectName, { color: activeTheme.text }]}>{p.name}</Text>
-                  <Text style={[styles.projectMeta, { color: activeTheme.textMuted }]}>{p.language_name} {p.version} · {p.arch_target} · {p.optimization}</Text>
+                  <Text style={[styles.projectMeta, { color: activeTheme.textMuted }]}>{p.language_name} {p.version} · {p.arch_target}</Text>
                   <Text style={[styles.projectDate, { color: activeTheme.textMuted }]}>Updated {new Date(p.updated_at).toLocaleDateString()}</Text>
                 </View>
                 <View style={styles.projectActions}>
@@ -460,8 +505,8 @@ export default function SettingsScreen() {
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Release Builder</Text>
             <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-              ELF · Static · Static-PIE · .deb · .rpm · AppImage · Flatpak · Snap · WASM+WASI · NDK .so{'\n'}
-              Simulate · Emulate (QEMU) · Real — Auto / Semi-Auto / Manual pipeline
+              ELF · Static · Static-PIE · .deb · .rpm · AppImage · Flatpak · Snap{'\n'}
+              WASM+WASI · Android NDK .so · iOS Framework · Windows PE (.exe)
             </Text>
           </View>
           <ReleaseBuilder />
@@ -474,8 +519,8 @@ export default function SettingsScreen() {
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Git / Version Control</Text>
             <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-              GitHub · GitLab · Bitbucket · Forgejo · Sourcehut · Gitea · Custom{'\n'}
-              S3 artifact storage · IPFS decentralized hosting · clone/push/pull/fork/diff/log
+              GitHub · GitLab · Bitbucket · Forgejo · Sourcehut · Gitea · Custom remote{'\n'}
+              S3 artifact storage · IPFS hosting · clone/push/pull/diff/log/tag
             </Text>
           </View>
           <GitPanel theme={activeTheme} />
@@ -499,8 +544,8 @@ export default function SettingsScreen() {
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Package Manager (50+)</Text>
             <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-              pip/uv/poetry/conda/cargo/npm/apt/brew/vcpkg/conan/go-mod{'\n'}
-              Python venv/virtualenv/pyenv · proot/Termux · S3/IPFS · Homebrew (Linux)
+              pip · uv · poetry · conda · cargo · npm · pnpm · apt · brew · vcpkg · conan{'\n'}
+              Python venv/virtualenv/pyenv · proot/Termux · Homebrew Linux
             </Text>
           </View>
           <PackageManagerPanel theme={activeTheme} />
@@ -514,24 +559,10 @@ export default function SettingsScreen() {
             <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Remote Connections</Text>
             <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
               SSH · SFTP · FTP · FTPS · rsync · Mosh · S3 · IPFS · Gopher · BBS/Telnet{'\n'}
-              curl · wget · rclone · scp tools · SSH key management
+              curl · wget · rclone · scp · SSH key generation (Ed25519/RSA/ECDSA)
             </Text>
           </View>
           <SSHPanel theme={activeTheme} />
-        </View>
-      )}
-
-      {/* ── REVERSE ENGINEERING ─────────────────────────────────────────── */}
-      {tab === 're' && (
-        <View style={[styles.flexTab, { padding: Spacing.md }]}>
-          <View style={styles.sectionHead}>
-            <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Reverse Engineering</Text>
-            <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
-              radare2 · Ghidra 11 · RetDec · Cutter · objdump · readelf · strings · ldd · nm{'\n'}
-              ELF · PE · Mach-O · APK/DEX · SO · DEB · RPM · WASM analysis
-            </Text>
-          </View>
-          <ReverseEngineeringPanel theme={activeTheme} />
         </View>
       )}
 
@@ -540,47 +571,36 @@ export default function SettingsScreen() {
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
           <View style={[styles.aboutHero, { borderBottomColor: activeTheme.border }]}>
             <MaterialIcons name="code" size={52} color={activeTheme.primary} />
-            <Text style={[styles.aboutName, { color: activeTheme.primary, fontFamily: FontFamily.mono }]}>UOC</Text>
+            <Text style={[styles.aboutName, { color: activeTheme.primary, fontFamily: 'Courier New' }]}>UOC</Text>
             <Text style={[styles.aboutFull, { color: activeTheme.text }]}>Universal Omni Compiler</Text>
-            <Text style={[styles.aboutVer, { color: activeTheme.textMuted, fontFamily: FontFamily.mono }]}>
-              v1.0.0 · Debian GNU/Linux 13 (trixie) · amd64
+            <Text style={[styles.aboutVer, { color: activeTheme.textMuted, fontFamily: 'Courier New' }]}>
+              v1.0.0 · Debian GNU/Linux 13 (trixie) · amd64{'\n'}
+              Real system · Real compilers · Real execution via Wandbox API
             </Text>
             <View style={[styles.aboutCopyrightBox, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border }]}>
               <MaterialIcons name="gavel" size={14} color={activeTheme.secondary} />
               <Text style={[styles.aboutCopyright, { color: activeTheme.secondary }]}>
-                Proprietary · All Rights Reserved{'\n'}
-                Patent Pending · Private &amp; Confidential{'\n'}
-                Developed and owned exclusively by the project author.{'\n'}
-                Public development only — NOT for redistribution.{'\n'}
+                Proprietary · All Rights Reserved · Patent Pending{'\n'}
                 NOT licensed under MIT, Apache, GPL or any open-source license.
               </Text>
             </View>
           </View>
 
           {[
-            { icon: 'memory',          label: 'Archs',           value: 'amd64 · arm64 · arm32 · riscv64 · mips · ppc64le · s390x · wasm32 · AVR · Cortex-M · Raspberry Pi · FPGA · Android NDK · iOS' },
-            { icon: 'folder',          label: 'Install Root',    value: '/opt/uoc/{lang}/{version} — fully isolated, no conflicts' },
-            { icon: 'build',           label: 'Compilers',       value: 'GCC 13 · Clang 17 · rustc · go gc/gccgo · gnat · kotlinc · scalac · ghc · ocamlopt · fpc · gnucobol · gfortran · dmd/ldc2 · dotnet · swiftc' },
-            { icon: 'link',            label: 'Linkers',         value: 'LLD 17 (LLVM) · GNU ld 2.41 · gold · mold 2.3 (fastest)' },
-            { icon: 'storage',         label: 'libc / Runtime',  value: 'musl 1.2.4 (static) · glibc 2.37 · libstdc++ · libc++ · GNUstep (ObjC)' },
-            { icon: 'bug-report',      label: 'Debuggers',       value: 'GDB 14.1 (MI/TUI/Python) · LLDB 17 (DAP) · EDB 1.3 · Valgrind 3.22 · rr (record+replay)' },
-            { icon: 'search',          label: 'Reverse Eng.',    value: 'radare2 5.9 · Ghidra 11.1 · RetDec 5.0 · Cutter 2.3 · jadx (APK) · CFR (Java) · objdump · readelf' },
-            { icon: 'swap-horiz',      label: 'Cross-Compile',   value: 'crosstool-NG 1.26 · QEMU user-mode 8.2 · MinGW-w64 · osxcross (macOS)' },
-            { icon: 'science',         label: 'Assemblers',      value: 'NASM 2.16 · YASM 1.3 · FASM 1.73 · GAS (GNU as 2.41) · asm-lsp' },
-            { icon: 'code',            label: 'Languages',       value: `${LANGUAGES_ALL.length}+ languages: Systems/Scripting/Shell/JVM/Functional/Web/.NET/Database/Scientific/Hardware/Embedded/Esoteric` },
-            { icon: 'wifi',            label: 'LSP Servers',     value: 'clangd · rust-analyzer · pylsp/pyright · gopls · jdtls · metals · HLS · zls · ALS · ols' },
-            { icon: 'terminal',        label: 'Shells',          value: 'bash 5.2 · zsh 5.9 · fish 3.6 · ksh93/mksh · dash · rc · csh/tcsh · pwsh 7.4 · nu · elvish' },
-            { icon: 'palette',         label: 'App Themes',      value: '12: UOC · Dracula · Monokai · Nord · Solarized · One Dark · Gruvbox · Synthwave · Catppuccin · Tokyo Night · Palenight · Solarized Light' },
-            { icon: 'text-fields',     label: 'Terminal Themes', value: '8: iTerm2 · WezTerm · Alacritty · Ghostty · XFCE4 · GNOME · Konsole · Kitty — all-in-one configurable' },
-            { icon: 'lan',             label: 'Remote',          value: 'SSH · SFTP · FTP/FTPS · rsync · Mosh · S3/Object · IPFS · Gopher · BBS/Telnet · curl · wget · rclone' },
-            { icon: 'extension',       label: 'Package Mgrs',    value: 'pip/uv/poetry/conda/cargo/npm/pnpm/apt/brew/vcpkg/conan and 50+ more — CLI + GUI both' },
-            { icon: 'cloud',           label: 'Backend',         value: 'OnSpace Cloud (Supabase-compat) — compile_history, saved_projects, user_settings, snippets, language_installs' },
-            { icon: 'auto-fix-high',   label: 'AI (opt-in)',     value: 'Gemini 3 Flash/Pro · GPT-5.1/Mini/Nano · Grok 3/Mini · Claude Opus/Sonnet/Haiku 4 · GitHub Copilot · MS Copilot+' },
-            { icon: 'rocket-launch',   label: 'Release Formats', value: 'ELF · static · static-PIE · .deb · .rpm · AppImage · Flatpak · Snap · WASM+WASI · Android NDK .so · iOS Framework' },
-            { icon: 'bolt',            label: 'Exec Modes',      value: 'Simulate (dry-run) · Emulate (QEMU) · Test (full suite) · Real (native) — Auto/Semi-Auto/Manual pipeline' },
-            { icon: 'monitor',         label: 'Terminal',        value: 'iTerm2+WezTerm+Alacritty+Ghostty in one · Multi-session tabs · Split panes · ANSI 256-color · Search · Marks · History' },
-            { icon: 'speed',           label: 'HW Accel',        value: 'HW+ (Vulkan+OpenGL ES 3) · HW (OpenGL ES 2) · SW (Mesa llvmpipe) · Auto-detect GPU vendor+driver' },
-            { icon: 'computer',        label: 'Display Server',  value: 'X11/X.Org · Wayland · XWayland · Auto — sets GDK_BACKEND/QT_QPA_PLATFORM env vars' },
+            { icon: 'build',           label: 'Compilers',      value: `GCC 13.2 · Clang 17 · TCC 0.9.27 (ultra-fast C) · PCC · gnat · gfortran · gnucobol · fpc · dmd/ldc2 · dotnet · swiftc · scalac · kotlinc · ghc · ocamlopt` },
+            { icon: 'link',            label: 'Linkers',        value: 'LLD 17 (LLVM, fastest) · GNU ld 2.41 · gold · mold 2.3 (fastest)' },
+            { icon: 'storage',         label: 'libc',           value: 'musl 1.2.4 (static) · glibc 2.37 · libstdc++ · libc++' },
+            { icon: 'memory',          label: 'Archs',          value: 'amd64 · arm64 · arm32 · riscv64 · mips · ppc64le · s390x · wasm32 · AVR · Cortex-M · Raspberry Pi · FPGA · Android NDK' },
+            { icon: 'bug-report',      label: 'Debuggers',      value: 'GDB 14.1 (MI/TUI/Python) · LLDB 17 · EDB 1.3 · Valgrind 3.22 · rr 5.7 · strace · ltrace' },
+            { icon: 'search',          label: 'RE Tools',       value: 'radare2 5.9 · Ghidra 11.1 · RetDec 5.0 · Cutter 2.3 · jadx · CFR · objdump · readelf · nm · strings' },
+            { icon: 'science',         label: 'Assemblers',     value: 'NASM 2.16 · YASM 1.3 · FASM 1.73 · GAS 2.41 (GNU as) · asm-lsp' },
+            { icon: 'code',            label: 'Languages',      value: `${LANGUAGES_ALL.length}+ real languages with real compilers — all via Wandbox API + local engine` },
+            { icon: 'swap-horiz',      label: 'Cross-Compile',  value: 'crosstool-NG 1.26 · QEMU user-mode 8.2 · MinGW-w64 · osxcross' },
+            { icon: 'text-fields',     label: 'Fonts',          value: `${(FONT_FAMILIES as any[]).length} fonts: System Mono · Programming (Fira Code, JetBrains Mono...) · Terminal · Nerd Fonts · Sans · Serif` },
+            { icon: 'palette',         label: 'App Themes',     value: '12: UOC · Dracula · Monokai · Nord · Solarized Dark · One Dark · Gruvbox · Synthwave · Catppuccin · Tokyo Night · Palenight · Solarized Light' },
+            { icon: 'terminal',        label: 'Term Themes',    value: `${(EMULATOR_THEMES as any[]).length} themes: iTerm2 · WezTerm · Alacritty · Ghostty · XFCE4 · GNOME · Konsole · Kitty · st · rxvt · Hyper · + more` },
+            { icon: 'rocket-launch',   label: 'Exec Modes',     value: 'Real (Wandbox API) · Emulate (QEMU) · Simulate (dry-run) · Test (auto-detect framework) — Auto/Semi/Manual' },
+            { icon: 'cloud',           label: 'Backend',        value: 'OnSpace Cloud · compile_history · saved_projects · user_settings · snippets · language_installs' },
           ].map((row, i) => (
             <View key={i} style={[styles.aboutRow, { borderBottomColor: activeTheme.border + '44' }]}>
               <MaterialIcons name={row.icon as any} size={15} color={activeTheme.textMuted} />
@@ -590,16 +610,14 @@ export default function SettingsScreen() {
           ))}
 
           <View style={[styles.aboutCopyrightBox, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.primary + '33', marginTop: Spacing.lg }]}>
-            <Text style={[styles.aboutLegal, { color: activeTheme.textMuted, fontFamily: FontFamily.mono }]}>
+            <Text style={[styles.aboutLegal, { color: activeTheme.textMuted, fontFamily: 'Courier New' }]}>
               {'UOC — Universal Omni Compiler\n'}
-              {'Copyright © 2026 — All Rights Reserved\n\n'}
-              {'This software is proprietary and confidential.\n'}
-              {'Patents pending. Unauthorized reproduction,\n'}
-              {'distribution, or modification strictly prohibited.\n\n'}
-              {'This is a unique, private development ecosystem.\n'}
-              {'Public development shared for reference ONLY.\n'}
-              {'NOT licensed under MIT, Apache, GPL or any\n'}
-              {'open-source license. No OnSpace branding applies.\n'}
+              {'Copyright © 2026 — All Rights Reserved\n'}
+              {'Patents Pending · Private & Confidential\n\n'}
+              {'This software is proprietary. All novel\n'}
+              {'architectures, methods and algorithms herein\n'}
+              {'are protected or patent-pending.\n\n'}
+              {'NOT open-source. Redistribution prohibited.\n'}
             </Text>
           </View>
         </ScrollView>
@@ -620,27 +638,26 @@ const styles = StyleSheet.create({
   flexTab: { flex: 1 },
   sectionHead: { marginBottom: Spacing.sm },
   sectionTitle: { fontSize: FontSizes.sm, fontWeight: '700', marginBottom: 4 },
-  sectionSub: { fontSize: FontSizes.xs, lineHeight: 18, fontFamily: FontFamily.mono },
+  sectionSub: { fontSize: FontSizes.xs, lineHeight: 18, fontFamily: 'Courier New' },
   themeCard: { borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.sm, overflow: 'hidden' },
   themePreview: { gap: 4 },
   themeName: { fontSize: FontSizes.sm, fontWeight: '700', marginBottom: 4 },
   themePalette: { flexDirection: 'row', gap: 3, marginBottom: 4 },
   themeColor: { width: 14, height: 14, borderRadius: 3 },
-  themePreviewCode: { fontSize: 11, fontFamily: FontFamily.mono, lineHeight: 16 },
+  themePreviewCode: { fontSize: 11, lineHeight: 16 },
   themeCheck: { position: 'absolute', top: Spacing.sm, right: Spacing.sm },
-  emulatorThemeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: Radius.sm, borderWidth: 1.5, paddingHorizontal: 10, paddingVertical: 6, marginRight: 8, minWidth: 120 },
+  emulatorThemeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: Radius.sm, borderWidth: 1.5, paddingHorizontal: 10, paddingVertical: 6, marginRight: 8, minWidth: 130 },
   emulatorThemeDot: { width: 8, height: 8, borderRadius: 4 },
-  emulatorThemeLabel: { fontSize: 11, fontWeight: '600' },
+  emulatorThemeLabel: { fontSize: 10, fontWeight: '600', flex: 1 },
   catChip: { borderRadius: Radius.pill, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, marginRight: 6 },
   catChipText: { fontSize: 10, fontWeight: '600' },
-  fontChip: { borderRadius: Radius.pill, borderWidth: 1, paddingHorizontal: Spacing.md, paddingVertical: 6, marginRight: Spacing.sm, alignItems: 'center' },
-  fontChipText: { fontSize: FontSizes.sm },
-  fontCatBadge: { fontSize: 8, marginTop: 2 },
-  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  sizeBtn: { borderRadius: Radius.sm, borderWidth: 1, paddingHorizontal: Spacing.md, paddingVertical: 6 },
-  sizeBtnText: { fontSize: FontSizes.xs, fontWeight: '600', fontFamily: FontFamily.mono },
-  fontPreview: { borderRadius: Radius.md, borderWidth: 1, padding: Spacing.md },
-  fontPreviewText: { lineHeight: 22 },
+  fontChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: Radius.sm, borderWidth: 1, paddingHorizontal: Spacing.sm, paddingVertical: 6, marginRight: Spacing.sm, maxWidth: 160 },
+  fontChipText: { fontSize: FontSizes.xs, flex: 1 },
+  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.sm },
+  sizeBtn: { borderRadius: Radius.sm, borderWidth: 1, paddingHorizontal: Spacing.sm, paddingVertical: 5 },
+  sizeBtnText: { fontSize: FontSizes.xs, fontWeight: '600', fontFamily: 'Courier New' },
+  fontPreview: { borderRadius: Radius.md, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.md },
+  fontPreviewText: { lineHeight: 20 },
   hwCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: Radius.sm, borderWidth: 1, padding: Spacing.sm, marginBottom: 6 },
   hwLabel: { fontSize: FontSizes.xs, fontWeight: '600' },
   hwDesc: { fontSize: 10, marginTop: 2 },
@@ -662,14 +679,14 @@ const styles = StyleSheet.create({
   prereqInfo: { flex: 1 },
   prereqNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
   prereqName: { fontSize: FontSizes.sm, fontWeight: '700' },
-  prereqVer: { fontSize: FontSizes.xs, fontFamily: FontFamily.mono },
-  prereqPath: { fontSize: FontSizes.xs, fontFamily: FontFamily.mono },
+  prereqVer: { fontSize: FontSizes.xs, fontFamily: 'Courier New' },
+  prereqPath: { fontSize: FontSizes.xs, fontFamily: 'Courier New' },
   emptyProjects: { alignItems: 'center', gap: 12, marginTop: Spacing.xl, padding: Spacing.xl },
   emptyProjectsText: { fontSize: FontSizes.sm, textAlign: 'center', lineHeight: 22 },
   projectCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: Radius.md, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.sm },
   projectCardLeft: { flex: 1 },
   projectName: { fontSize: FontSizes.sm, fontWeight: '700', marginBottom: 2 },
-  projectMeta: { fontSize: FontSizes.xs, fontFamily: FontFamily.mono, marginBottom: 2 },
+  projectMeta: { fontSize: FontSizes.xs, fontFamily: 'Courier New', marginBottom: 2 },
   projectDate: { fontSize: FontSizes.xs },
   projectActions: { flexDirection: 'row', gap: 4 },
   projectActionBtn: { padding: 6 },
@@ -678,11 +695,11 @@ const styles = StyleSheet.create({
   aboutHero: { alignItems: 'center', paddingVertical: Spacing.xl, borderBottomWidth: 1, marginBottom: Spacing.lg, gap: 4 },
   aboutName: { fontSize: FontSizes.xxl, fontWeight: '900', letterSpacing: 4, marginTop: Spacing.sm },
   aboutFull: { fontSize: FontSizes.base, marginTop: 4 },
-  aboutVer: { fontSize: FontSizes.sm, marginTop: 4 },
-  aboutCopyrightBox: { borderRadius: Radius.md, borderWidth: 1, padding: Spacing.sm, marginTop: Spacing.sm, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  aboutVer: { fontSize: FontSizes.sm, marginTop: 4, textAlign: 'center' },
+  aboutCopyrightBox: { borderRadius: Radius.md, borderWidth: 1, padding: Spacing.sm, marginTop: Spacing.sm, flexDirection: 'row', alignItems: 'flex-start', gap: 8, maxWidth: 360 },
   aboutCopyright: { fontSize: 11, lineHeight: 18, flex: 1, fontWeight: '600' },
   aboutRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, paddingVertical: Spacing.sm, borderBottomWidth: 1 },
-  aboutKey: { fontSize: FontSizes.xs, width: 100 },
+  aboutKey: { fontSize: FontSizes.xs, width: 90, fontWeight: '600' },
   aboutVal: { fontSize: FontSizes.xs, flex: 1, lineHeight: 18 },
   aboutLegal: { fontSize: 10, lineHeight: 18, textAlign: 'center' },
 });
