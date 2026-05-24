@@ -7,7 +7,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import * as Notifications from 'expo-notifications';
 import { FontSizes, Spacing, Radius, FontFamily } from '@/constants/theme';
 import { useCompiler } from '@/hooks/useCompiler';
 import type { ExecutionMode, ExecutionModeAuto } from '@/hooks/useCompiler';
@@ -21,16 +20,6 @@ import {
 } from '@/components';
 import { ARCH_TARGETS, OPTIMIZATION_FLAGS, LANGUAGE_CATEGORIES } from '@/constants/config';
 
-// Configure notifications
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
 
 type PanelTab = 'compile' | 'ai' | 'snippets' | 'test' | 'debug' | 'files' | 'makefile';
 
@@ -47,20 +36,6 @@ const EXEC_AUTO: { id: ExecutionModeAuto; label: string; icon: string }[] = [
   { id: 'manual', label: 'Manual',    icon: 'terminal' },
 ];
 
-async function scheduleCompileNotification(success: boolean, lang: string, durationMs: number) {
-  try {
-    const { status } = await Notifications.requestPermissionsAsync();
-    if (status !== 'granted') return;
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: success ? 'Compilation succeeded' : 'Compilation failed',
-        body: `${lang} · ${durationMs}ms · ${success ? 'Exit 0' : 'Exit 1'}`,
-        data: { success, lang },
-      },
-      trigger: null,
-    });
-  } catch { /* not critical */ }
-}
 
 export default function GUIScreen() {
   const insets = useSafeAreaInsets();
@@ -72,10 +47,6 @@ export default function GUIScreen() {
   const [panel, setPanel]             = useState<PanelTab>('compile');
   const [langCategory, setLangCategory] = useState('All');
   const [notifEnabled, setNotifEnabled] = useState(false);
-
-  useEffect(() => {
-    Notifications.getPermissionsAsync().then(({ status }) => setNotifEnabled(status === 'granted'));
-  }, []);
 
   const filteredLangs = langCategory === 'All'
     ? compiler.languages
@@ -100,7 +71,7 @@ export default function GUIScreen() {
         optimization: compiler.optimization,
         success: r.success,
       });
-      if (notifEnabled) scheduleCompileNotification(r.success, compiler.selectedLang.name, r.durationMs);
+
     }
   }, [compiler.result, compiler.isCompiling]);
 
@@ -158,10 +129,7 @@ export default function GUIScreen() {
           </View>
         </View>
         <View style={styles.headerRight}>
-          <Pressable onPress={async () => {
-            const { status } = await Notifications.requestPermissionsAsync();
-            setNotifEnabled(status === 'granted');
-          }}
+          <Pressable onPress={() => setNotifEnabled(n => !n)}
             style={[styles.iconBtn, { backgroundColor: notifEnabled ? activeTheme.secondary + '22' : activeTheme.bgElevated }]}>
             <MaterialIcons name={notifEnabled ? 'notifications-active' : 'notifications-off'} size={14}
               color={notifEnabled ? activeTheme.secondary : activeTheme.textMuted} />
