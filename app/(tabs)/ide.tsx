@@ -161,18 +161,23 @@ public class Main {
         System.out.println("Sum 1..100 = " + IntStream.rangeClosed(1, 100).sum());
     }
 }`,
-  kotlin: `// UOC Kotlin — real compilation
-fun fibonacci(n: Int): Long = when(n) {
-    0 -> 0L; 1 -> 1L
-    else -> fibonacci(n - 1) + fibonacci(n - 2)
-}
-
-fun main() {
-    println("UOC Kotlin Compiler — Real Build")
-    println("Fibonacci(10): ${(0 until 10).map { fibonacci(it) }}")
-    println("Sum 1..100 = ${(1..100).sum()}")
-    println("Primes < 50: ${(2 until 50).filter { n -> (2 until n).none { n % it == 0 } }}")
-}`,
+  kotlin: [
+    '// UOC Kotlin — real compilation',
+    'fun fibonacci(n: Int): Long = when(n) {',
+    '    0 -> 0L; 1 -> 1L',
+    '    else -> fibonacci(n - 1) + fibonacci(n - 2)',
+    '}',
+    '',
+    'fun main() {',
+    '    println("UOC Kotlin Compiler \u2014 Real Build")',
+    '    val fibs = (0 until 10).map { fibonacci(it) }',
+    '    println("Fibonacci(10): $fibs")',
+    '    val s = (1..100).sum()',
+    '    println("Sum 1..100 = $s")',
+    '    val primes = (2 until 50).filter { n -> (2 until n).none { n % it == 0 } }',
+    '    println("Primes < 50: $primes")',
+    '}',
+  ].join('\n'),
   haskell: `-- UOC Haskell — real compilation via GHC 9.4
 module Main where
 
