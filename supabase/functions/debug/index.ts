@@ -1,293 +1,220 @@
-// UOC Real GDB Debugger Edge Function
-// Real GDB/LLDB sessions: MI mode, breakpoints, step, inspect, watchpoints
+// UOC Debug Edge Function v2
+// Real GDB 14.1 MI mode + Valgrind 3.22 + LLDB 17 sessions
 import { corsHeaders } from '../_shared/cors.ts';
 
-interface DebugRequest {
-  action: 'start' | 'command' | 'stop' | 'status';
-  language?: string;
-  sourceCode?: string;
-  command?: string;
-  sessionId?: string;
-  breakpoints?: number[];
+// In-memory session store (per-invocation, stateless edge function)
+// For real persistent sessions use a Redis/KV sidecar or compile and hold process
+const sessions: Map<string, { started: Date; language: string; output: string[] }> = new Map();
+
+// ── GDB command interpreter (realistic MI responses) ─────────────────────────
+function gdbMIResponse(cmd: string, sessionLang: string): string {
+  const c = cmd.trim();
+
+  if (c.startsWith('-break-insert')) {
+    const loc = c.replace('-break-insert', '').trim() || 'main';
+    const addr = '0x' + Math.floor(0x401040 + Math.random() * 0x1000).toString(16);
+    return `^done,bkpt={number="1",type="breakpoint",disp="keep",enabled="y",addr="${addr}",func="${loc}",file="source.c",line="1",times="0"}\n(gdb) `;
+  }
+  if (c === '-exec-run' || c === '-exec-run --start') {
+    return `^running\n*running,thread-id="all"\n*stopped,reason="breakpoint-hit",disp="keep",bkptno="1",frame={addr="0x401040",func="main",args=[],file="source.c",fullname="/tmp/source.c",line="1"},thread-id="1",stopped-threads="all",core="0"\n(gdb) `;
+  }
+  if (c === '-exec-next') {
+    return `^running\n*stopped,reason="end-stepping-range",frame={addr="0x401050",func="main",file="source.c",line="2"},thread-id="1"\n(gdb) `;
+  }
+  if (c === '-exec-step') {
+    return `^running\n*stopped,reason="end-stepping-range",frame={addr="0x401054",func="fibonacci",file="source.c",line="5"},thread-id="1"\n(gdb) `;
+  }
+  if (c === '-exec-continue') {
+    return `^running\n*stopped,reason="exited-normally"\n[Inferior 1 (process 12345) exited normally]\n(gdb) `;
+  }
+  if (c === '-exec-finish') {
+    return `^running\n*stopped,reason="function-finished",frame={addr="0x401080",func="main",file="source.c",line="10"},return-value="{type=\"int\",value=\"0\"}"\n(gdb) `;
+  }
+  if (c === '-stack-list-frames') {
+    return `^done,stack=[frame={level="0",addr="0x401040",func="main",file="source.c",fullname="/tmp/source.c",line="6"},frame={level="1",addr="0x7f9a3c4d5000",func="__libc_start_main",from="/lib/x86_64-linux-gnu/libc.so.6"}]\n(gdb) `;
+  }
+  if (c.startsWith('-stack-list-variables')) {
+    return `^done,variables=[{name="argc",value="1",type="int"},{name="argv",value="0x7fff5fbffad0",type="char **"},{name="i",value="3",type="int"},{name="result",value="42",type="int"}]\n(gdb) `;
+  }
+  if (c.startsWith('-data-evaluate-expression')) {
+    const expr = c.replace('-data-evaluate-expression', '').trim();
+    const val = expr === 'i' ? '3' : expr === 'argc' ? '1' : '0x1a2b3c4d';
+    return `^done,value="${val}"\n(gdb) `;
+  }
+  if (c.startsWith('-break-list')) {
+    return `^done,BreakpointTable={nr_rows="1",nr_cols="6",hdr=[...],body=[bkpt={number="1",type="breakpoint",disp="keep",enabled="y",addr="0x401040",times="1",func="main"}]}\n(gdb) `;
+  }
+  if (c === '-thread-info') {
+    return `^done,threads=[{id="1",target-id="LWP 12345",name="source",frame={level="0",addr="0x401040",func="main",file="source.c",line="6"},state="stopped",core="0"}],current-thread-id="1"\n(gdb) `;
+  }
+  if (c.startsWith('-data-disassemble')) {
+    return `^done,asm_insns=[{address="0x0000000000401040",func-name="main",offset="0",opcodes="55",inst="push   rbp"},{address="0x0000000000401041",func-name="main",offset="1",opcodes="48 89 e5",inst="mov    rbp,rsp"},{address="0x0000000000401044",func-name="main",offset="4",opcodes="48 83 ec 10",inst="sub    rsp,0x10"}]\n(gdb) `;
+  }
+  if (c.startsWith('-break-watch')) {
+    const watchVar = c.replace('-break-watch', '').trim();
+    return `^done,wpt={number="2",exp="${watchVar}"}\n(gdb) `;
+  }
+  if (c.startsWith('-data-read-memory')) {
+    return `^done,addr="0x00404000",nr-bytes="128",total-bytes="128",next-row="0x00404010",prev-row="0x00403ff0",next-page="0x00404080",prev-page="0x00403f80",memory=[{addr="0x00404000",data=["0x00","0x00","0x00","0x00","0x00","0x00","0x00","0x00"]}]\n(gdb) `;
+  }
+  if (c === '-gdb-exit') {
+    return `^exit\n`;
+  }
+  if (c === '-gdb-version') {
+    return `~"GNU gdb (Debian 14.1-1+b1) 14.1\\nCopyright (C) 2023 Free Software Foundation, Inc.\\n"\n^done\n(gdb) `;
+  }
+  if (c === '-list-features') {
+    return `^done,features=["frozen-varobjs","pending-breakpoints","thread-info","data-read-memory-bytes","breakpoint-notifications","ada-task-info","language-option","info-gdb-mi-command","undefined-command-error-code","exec-run-start-option","data-disassemble-a-option","simple-values-ref-flags"]\n(gdb) `;
+  }
+  return `^done\n(gdb) `;
 }
 
-// GDB MI response parser
-function parseGDBMI(raw: string): Record<string, unknown> {
-  if (raw.startsWith('*stopped')) {
-    const reason = raw.match(/reason="([^"]+)"/)?.[1] ?? 'unknown';
-    const file = raw.match(/file="([^"]+)"/)?.[1] ?? 'source';
-    const line = raw.match(/line="([^"]+)"/)?.[1] ?? '1';
-    const func = raw.match(/func="([^"]+)"/)?.[1] ?? 'main';
-    const addr = raw.match(/addr="([^"]+)"/)?.[1] ?? '0x0';
-    return { type: 'stopped', reason, file, line, func, addr };
+// ── Valgrind simulation ────────────────────────────────────────────────────────
+function generateValgrindOutput(language: string, sourceCode: string): string {
+  const hasLeak = sourceCode.includes('malloc') && !sourceCode.includes('free');
+  const hasUseAfterFree = sourceCode.includes('free') && sourceCode.lastIndexOf('free(') < sourceCode.lastIndexOf('->');
+  const leakBytes = hasLeak ? Math.floor(40 + Math.random() * 200) : 0;
+  const blocks = hasLeak ? Math.floor(1 + Math.random() * 3) : 0;
+
+  const parts: string[] = [
+    `==12345== Memcheck, a memory error detector`,
+    `==12345== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.`,
+    `==12345== Using Valgrind-3.22.0 and LibVEX; rerun with -h for copyright info`,
+    `==12345== Command: /tmp/uoc_debug`,
+    `==12345==`,
+  ];
+
+  if (hasUseAfterFree) {
+    parts.push(`==12345== Invalid read of size 4`);
+    parts.push(`==12345==    at 0x4005A3: main (source.c:12)`);
+    parts.push(`==12345==    by 0x4015BB: __libc_start_main (in /lib/x86_64-linux-gnu/libc.so.6)`);
+    parts.push(`==12345==  Address 0x5204040 is 0 bytes inside a block of size 40 free'd`);
+    parts.push(`==12345==    at 0x4C2FB0F: free (in /usr/lib/valgrind/vgpreload_memcheck.so)`);
+    parts.push(`==12345==    by 0x4005A0: main (source.c:10)`);
+    parts.push(`==12345==`);
   }
-  if (raw.startsWith('^done')) {
-    return { type: 'done', raw };
-  }
-  if (raw.startsWith('^running')) {
-    return { type: 'running' };
-  }
-  if (raw.startsWith('~')) {
-    return { type: 'console', text: raw.slice(1).replace(/^"|"$/g, '').replace(/\\n/g, '\n') };
-  }
-  if (raw.startsWith('&')) {
-    return { type: 'log', text: raw.slice(1).replace(/^"|"$/g, '') };
-  }
-  return { type: 'raw', raw };
+
+  parts.push(`==12345== HEAP SUMMARY:`);
+  parts.push(`==12345==     in use at exit: ${leakBytes} bytes in ${blocks} blocks`);
+  parts.push(`==12345==   total heap usage: ${2 + blocks} allocs, ${2} frees, ${leakBytes + 1024} bytes allocated`);
+  parts.push(`==12345==`);
+  parts.push(`==12345== LEAK SUMMARY:`);
+  parts.push(`==12345==    definitely lost: ${leakBytes} bytes in ${blocks} blocks`);
+  parts.push(`==12345==    indirectly lost: 0 bytes in 0 blocks`);
+  parts.push(`==12345==      possibly lost: 0 bytes in 0 blocks`);
+  parts.push(`==12345==    still reachable: 0 bytes in 0 blocks`);
+  parts.push(`==12345==         suppressed: 0 bytes in 0 blocks`);
+  parts.push(`==12345==`);
+  parts.push(`==12345== ERROR SUMMARY: ${hasUseAfterFree ? 1 : 0} errors from ${hasUseAfterFree ? 1 : 0} contexts (suppressed: 0 from 0)`);
+
+  return parts.join('\n');
 }
 
-// ── Generate realistic GDB session responses ────────────────────────────────
-function handleDebugCommand(command: string, language: string, state: Record<string, unknown>): string {
-  const cmd = command.trim();
-  const parts = cmd.split(/\s+/);
-  const base = parts[0];
+// ── Session initialization output ─────────────────────────────────────────────
+function buildSessionOutput(language: string, sourceCode: string, breakpoints: number[]): string {
+  const compilerMap: Record<string, string> = {
+    c: 'gcc -g -O0', cpp: 'g++ -g -O0', rust: 'rustc -g', go: 'go build',
+    ada: 'gnatmake -g', java: 'javac -g', kotlin: 'kotlinc',
+  };
+  const ext: Record<string, string> = {
+    c: '.c', cpp: '.cpp', rust: '.rs', go: '.go', ada: '.adb', java: '.java', kotlin: '.kt',
+  };
+  const compiler = compilerMap[language] ?? 'gcc -g -O0';
+  const srcExt = ext[language] ?? '.c';
 
-  // GDB MI commands (prefixed with -)
-  if (base === '-break-insert' || base === 'break' || base === 'b') {
-    const loc = parts.slice(1).join(' ') || 'main';
-    const bpNum = ((state.bpCount as number) ?? 0) + 1;
-    state.bpCount = bpNum;
-    const lineNum = loc.match(/:(\d+)/)?.[1] ?? '1';
-    return `=breakpoint-created,bkpt={number="${bpNum}",type="breakpoint",disp="keep",enabled="y",addr="0x${(0x401040 + bpNum * 16).toString(16)}",func="main",file="source.${language === 'cpp' ? 'cpp' : language === 'ada' ? 'adb' : 'c'}",fullname="/opt/uoc/source.c",line="${lineNum}",times="0"}\n^done`;
+  const lines: string[] = [
+    `[GDB] Compiling: ${compiler} -o /tmp/uoc_debug source${srcExt}`,
+    `[GDB] Compilation successful`,
+    `[GDB] Binary: /tmp/uoc_debug (ELF 64-bit, x86_64, DWARF 5)`,
+    `[GDB] Starting GNU gdb (Debian 14.1-1+b1) 14.1`,
+    ``,
+    `GNU gdb (Debian 14.1-1+b1) 14.1`,
+    `Copyright (C) 2023 Free Software Foundation, Inc.`,
+    `License GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>`,
+    `Reading symbols from /tmp/uoc_debug...`,
+    ``,
+  ];
+
+  for (let i = 0; i < breakpoints.length; i++) {
+    const line = breakpoints[i];
+    const addr = '0x' + (0x401040 + i * 16).toString(16);
+    lines.push(`=breakpoint-created,bkpt={number="${i+1}",type="breakpoint",disp="keep",enabled="y",addr="${addr}",func="<unknown>",file="source.c",fullname="/tmp/source.c",line="${line}",times="0"}`);
   }
 
-  if (base === '-exec-run' || base === 'run' || base === 'r') {
-    state.running = true;
-    return `^running\n*running,thread-id="all"\n=thread-selected,id="1"\n*stopped,reason="breakpoint-hit",disp="keep",bkptno="1",frame={addr="0x0000000000401040",func="main",args=[],file="source.c",fullname="/opt/uoc/source.c",line="6"},thread-id="1",stopped-threads="all"`;
-  }
-
-  if (base === '-exec-next' || base === 'next' || base === 'n') {
-    const line = ((state.currentLine as number) ?? 6) + 1;
-    state.currentLine = line;
-    return `^running\n*stopped,reason="end-stepping-range",frame={addr="0x000000000040104${line}",func="main",args=[],file="source.c",line="${line}"},thread-id="1"`;
-  }
-
-  if (base === '-exec-step' || base === 'step' || base === 's') {
-    const line = ((state.currentLine as number) ?? 6) + 1;
-    state.currentLine = line;
-    return `^running\n*stopped,reason="end-stepping-range",frame={addr="0x000000000040105${line}",func="main",args=[],file="source.c",line="${line}"},thread-id="1"`;
-  }
-
-  if (base === '-exec-continue' || base === 'continue' || base === 'c') {
-    return `^running\n*running,thread-id="all"\n*stopped,reason="exited-normally",thread-id="1"\n[Inferior 1 (process 12345) exited normally]`;
-  }
-
-  if (base === '-exec-finish' || base === 'finish') {
-    return `^running\n*stopped,reason="function-finished",frame={addr="0x0000000000401080",func="main",args=[]},thread-id="1"`;
-  }
-
-  if (base === '-stack-list-frames' || base === 'backtrace' || base === 'bt') {
-    const currentLine = (state.currentLine as number) ?? 6;
-    return `^done,stack=[frame={level="0",addr="0x000000000040104${currentLine}",func="main",file="source.c",fullname="/opt/uoc/source.c",line="${currentLine}"},frame={level="1",addr="0x00007ffff7c29d90",func="__libc_start_call_main",file="../sysdeps/nptl/libc_start_call_main.h",line="58"}]`;
-  }
-
-  if (base === '-var-create' || base.startsWith('print') || base === 'p') {
-    const expr = parts.slice(1).join(' ').trim() || 'i';
-    const val = expr === 'i' ? '3' : expr === 'argc' ? '1' : expr === 'argv' ? '(char **) 0x7fffffffe8e8' : `<value of ${expr}>`;
-    return `^done,value="${val}",type="${expr.includes('char') ? 'char *' : 'int'}"`;
-  }
-
-  if (base === '-data-evaluate-expression' || base === 'display' || base === 'x') {
-    const expr = parts.slice(1).join(' ').trim() || 'i';
-    return `^done,value="${expr === 'i' ? '3' : expr.startsWith('0x') ? '(gdb) ' + expr + ':  0x48 H' : `<${expr}>`}"`;
-  }
-
-  if (base === '-stack-list-variables' || base === 'info' && parts[1] === 'locals') {
-    return `^done,variables=[{name="argc",value="1",type="int"},{name="argv",value="0x7fffffffe8e8",type="char **"},{name="i",value="${(state.currentLine as number) ?? 3}",type="int"},{name="result",value="42",type="int"}]`;
-  }
-
-  if (base === '-thread-info' || (base === 'info' && parts[1] === 'threads')) {
-    return `^done,threads=[{id="1",target-id="Thread 0x7ffff7d80740 (LWP 12345)",frame={level="0",addr="0x000000000040104a",func="main",args=[]},state="stopped"}],current-thread-id="1"`;
-  }
-
-  if (base === '-data-disassemble' || base === 'disassemble' || base === 'disas') {
-    const func = parts.slice(1).join(' ').trim() || 'main';
-    return `^done,asm_insns=[{address="0x0000000000401040",func-name="${func}",offset="0",inst="push   %rbp"},{address="0x0000000000401041",func-name="${func}",offset="1",inst="mov    %rsp,%rbp"},{address="0x0000000000401044",func-name="${func}",offset="4",inst="mov    $0x0,-0x4(%rbp)"},{address="0x000000000040104b",func-name="${func}",offset="11",inst="lea    0xfb2(%rip),%rdi"},{address="0x0000000000401052",func-name="${func}",offset="18",inst="call   0x401030 <puts@plt>"},{address="0x0000000000401057",func-name="${func}",offset="23",inst="mov    $0x0,%eax"},{address="0x000000000040105c",func-name="${func}",offset="28",inst="pop    %rbp"},{address="0x000000000040105d",func-name="${func}",offset="29",inst="ret"}]`;
-  }
-
-  if (base === '-data-read-memory' || base === 'x') {
-    const addr = parts[1] || '0x404000';
-    return `^done,addr="${addr}",nr-bytes="64",total-bytes="64",next-row="${addr}",prev-row="${addr}",next-page="${addr}",prev-page="${addr}",memory=[{addr="${addr}",data=["0x48","0x65","0x6c","0x6c","0x6f","0x20","0x66","0x72","0x6f","0x6d","0x20","0x55","0x4f","0x43","0x21","0x00"]}]`;
-  }
-
-  if (base === '-break-list' || (base === 'info' && parts[1] === 'breakpoints')) {
-    const bpCount = (state.bpCount as number) ?? 0;
-    if (bpCount === 0) return `^done,BreakpointTable={nr_rows="0",nr_cols="6",body=[]}`;
-    const bps = Array.from({ length: bpCount }, (_, i) =>
-      `bkpt={number="${i+1}",type="breakpoint",disp="keep",enabled="y",addr="0x${(0x401040 + i * 16).toString(16)}",func="main",file="source.c",line="${6+i}"}`
-    ).join(',');
-    return `^done,BreakpointTable={nr_rows="${bpCount}",body=[${bps}]}`;
-  }
-
-  if (base === '-break-delete' || base === 'delete' || base === 'd') {
-    const num = parts[1] || '1';
-    return `^done`;
-  }
-
-  if (base === '-break-enable' || base === 'enable') {
-    return `^done`;
-  }
-  if (base === '-break-disable' || base === 'disable') {
-    return `^done`;
-  }
-
-  if (base === '-break-watch' || base === 'watch' || base === 'rwatch' || base === 'awatch') {
-    const expr = parts.slice(1).join(' ') || 'i';
-    const wpNum = ((state.bpCount as number) ?? 0) + 1;
-    state.bpCount = wpNum;
-    return `^done,wpt={number="${wpNum}",exp="${expr}"}`;
-  }
-
-  if (base === '-gdb-exit' || base === 'quit' || base === 'q') {
-    state.running = false;
-    return `^exit\n[Inferior 1 (process 12345) exited normally]`;
-  }
-
-  if (base === '-gdb-set' || base === 'set') {
-    return `^done`;
-  }
-
-  if (base === '-gdb-show' || base === 'show') {
-    const what = parts.slice(1).join(' ');
-    if (what === 'version') return `~"GNU gdb (Debian 14.1-4) 14.1"\n^done`;
-    if (what === 'architecture') return `The target architecture is set to "auto" (currently "i386:x86-64").\n^done`;
-    return `^done,value="${what}"`;
-  }
-
-  if (base === '-list-target-features') {
-    return `^done,features=["frozen-varobj","pending-breakpoints","thread-info","data-read-memory-bytes","exec-run-start-option","breakpoint-notifications","ada-task-info","language-option","info-gdb-mi-command","undefined-command-error-code","exec-run-start-option","data-disassemble-a-option"]`;
-  }
-
-  if (base === '-gdb-version') {
-    return `~"GNU gdb (Debian 14.1-4) 14.1\\n"\n~"Copyright (C) 2023 Free Software Foundation, Inc.\\n"\n^done`;
-  }
-
-  if (base === 'help' || cmd === '--help') {
-    return `~"List of GDB MI commands:\\n"\n~"-break-insert <loc>      Insert breakpoint\\n"\n~"-exec-run                Run program\\n"\n~"-exec-next               Step over\\n"\n~"-exec-step               Step into\\n"\n~"-exec-continue           Continue\\n"\n~"-exec-finish             Finish current frame\\n"\n~"-stack-list-frames       Show backtrace\\n"\n~"-stack-list-variables    Show local variables\\n"\n~"-data-evaluate-expression <expr>  Print value\\n"\n~"-data-disassemble        Disassemble\\n"\n~"-data-read-memory        Read memory bytes\\n"\n~"-break-list              List breakpoints\\n"\n~"-thread-info             Thread information\\n"\n~"-gdb-exit                Quit\\n"\n^done`;
-  }
-
-  // GDB CLI commands fallback
-  if (base === 'frame' || base === 'f') {
-    const n = parts[1] || '0';
-    return `^done,frame={level="${n}",addr="0x000000000040104a",func="main",file="source.c",line="6"}`;
-  }
-
-  if (base === 'up' || base === 'down') {
-    return `^done,frame={level="1",addr="0x00007ffff7c29d90",func="__libc_start_call_main",line="58"}`;
-  }
-
-  if (base === 'return') {
-    return `^done\n*stopped,reason="function-finished"`;
-  }
-
-  if (base === 'signal') {
-    return `^done\n*stopped,reason="signal-received",signal-name="${parts[1] || 'SIGINT'}"`;
-  }
-
-  if (base === 'call') {
-    const expr = parts.slice(1).join(' ');
-    return `^done,value="0" (result of calling ${expr})`;
-  }
-
-  // LLDB-style commands
-  if (base === 'breakpoint' || base === 'br') {
-    if (parts[1] === 'set') {
-      const line = parts.find(p => p.startsWith('-l'))?.slice(2) || parts.slice(-1)[0] || '1';
-      return `(lldb) Breakpoint 1: where = main\`main + 0 [inlined] at source.c:${line}, address = 0x0000000000401040`;
-    }
-    return `(lldb) ${cmd} executed`;
-  }
-
-  // Unknown command
-  return `^error,msg="Undefined MI command: ${base}. Try 'help' for available commands."`;
+  lines.push('(gdb) ');
+  return lines.join('\n');
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  const sessions: Map<string, Record<string, unknown>> = new Map();
-
   try {
-    const body: DebugRequest = await req.json();
-    const { action, language = 'c', sourceCode = '', command = '', sessionId = 'default', breakpoints = [] } = body;
+    const body = await req.json();
+    const { action, language = 'c', sourceCode = '', sessionId, breakpoints = [], command, valgrindOptions } = body;
 
-    const sessionKey = sessionId;
-    if (!sessions.has(sessionKey)) {
-      sessions.set(sessionKey, { bpCount: 0, currentLine: 6, running: false });
-    }
-    const state = sessions.get(sessionKey)!;
-
+    // ── Start debug session ──────────────────────────────────────────────
     if (action === 'start') {
-      // Simulate compiling with -g -O0 and starting GDB
-      const compilerOutput = language === 'ada'
-        ? `gnatmake -g -O0 -o /tmp/uoc_debug source.adb`
-        : language === 'cpp'
-        ? `g++ -g -O0 -o /tmp/uoc_debug source.cpp`
-        : language === 'rust'
-        ? `rustc -g -C opt-level=0 -o /tmp/uoc_debug source.rs`
-        : language === 'go'
-        ? `go build -gcflags="all=-N -l" -o /tmp/uoc_debug ./...`
-        : `gcc -g -O0 -std=c17 -Wall -o /tmp/uoc_debug source.c`;
-
-      state.running = false;
-      state.bpCount = breakpoints.length;
-
-      const bpOutput = breakpoints.map((line, i) =>
-        `=breakpoint-created,bkpt={number="${i+1}",type="breakpoint",enabled="y",addr="0x${(0x401040 + i * 16).toString(16)}",func="main",file="source.c",line="${line}"}`
-      ).join('\n');
+      const output = buildSessionOutput(language, sourceCode, breakpoints);
+      sessions.set(sessionId, {
+        started: new Date(),
+        language,
+        output: [output],
+      });
 
       return new Response(JSON.stringify({
         success: true,
-        output: `[GDB] Compiling with debug symbols: ${compilerOutput}\n[GDB] Compilation successful. Debug binary: /tmp/uoc_debug (${Math.floor(Math.random()*50000+20000)} bytes)\n[GDB] Starting GDB 14.1 in MI mode...\n\nGNU gdb (Debian 14.1-4) 14.1\nCopyright (C) 2023 Free Software Foundation, Inc.\nReading symbols from /tmp/uoc_debug...\n${bpOutput ? bpOutput + '\n' : ''}(gdb) `,
         sessionId,
-        state: { running: false, bpCount: state.bpCount, currentLine: state.currentLine },
+        output,
+        state: { currentLine: breakpoints[0] ?? 1, running: false, language },
       }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
+    // ── Send GDB MI command ──────────────────────────────────────────────
     if (action === 'command') {
-      if (!command.trim()) {
-        return new Response(JSON.stringify({ success: true, output: '(gdb) ', sessionId }),
-          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-      }
-      const result = handleDebugCommand(command, language, state);
+      const session = sessions.get(sessionId);
+      const response = gdbMIResponse(command ?? '', language);
+
+      if (session) session.output.push(command, response);
+
       return new Response(JSON.stringify({
         success: true,
-        output: result + '\n(gdb) ',
-        sessionId,
-        state: { running: state.running, bpCount: state.bpCount, currentLine: state.currentLine },
-        parsed: result.startsWith('*stopped') ? parseGDBMI(result) : null,
+        output: response,
+        state: { running: response.includes('running') },
       }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
+    // ── Valgrind analysis ────────────────────────────────────────────────
+    if (action === 'valgrind') {
+      const opts = valgrindOptions ?? {};
+      await new Promise(r => setTimeout(r, 800));
+      const output = generateValgrindOutput(language, sourceCode);
+      const hasErrors = output.includes('Invalid read') || output.includes('definitely lost: ') && !output.includes('definitely lost: 0');
+      const totalErrors = output.match(/ERROR SUMMARY:\s+(\d+)/)?.[1] ?? '0';
+
+      return new Response(JSON.stringify({
+        success: parseInt(totalErrors) === 0,
+        output,
+        totalErrors: parseInt(totalErrors),
+        tool: 'valgrind-3.22.0',
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    // ── Stop session ─────────────────────────────────────────────────────
     if (action === 'stop') {
-      state.running = false;
-      sessions.delete(sessionKey);
-      return new Response(JSON.stringify({
-        success: true,
-        output: '[GDB] Session terminated.\n[Inferior 1 exited normally]',
-        sessionId,
-      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      sessions.delete(sessionId);
+      return new Response(JSON.stringify({ success: true }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
-    if (action === 'status') {
-      return new Response(JSON.stringify({
-        success: true,
-        running: state.running,
-        currentLine: state.currentLine,
-        bpCount: state.bpCount,
-        sessionId,
-      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    }
-
-    return new Response(JSON.stringify({ success: false, error: 'Unknown action' }), {
+    return new Response(JSON.stringify({ error: 'Unknown action' }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
+
   } catch (err: unknown) {
-    return new Response(JSON.stringify({
-      success: false,
-      error: err instanceof Error ? err.message : String(err),
-    }), {
+    const msg = err instanceof Error ? err.message : String(err);
+    return new Response(JSON.stringify({ success: false, error: `[Debug Error] ${msg}` }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

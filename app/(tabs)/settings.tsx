@@ -1,8 +1,8 @@
-// UOC Configuration — Settings Screen v3
-// Theme, Tools (categorized), Languages (100+), Check, Projects, Release, Git, Crypto
+// UOC Configuration — Settings Screen v4
+// Theme, Tools (categorized), Languages (100+), Check, Wandbox, Projects, Release, Git, Crypto
 // + Package Manager, SSH/Remote — RE removed (it's in Viewer tab)
 // Fonts FULLY FUNCTIONAL: System Mono / Programming / Terminal / Nerd Fonts
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, FlatList, ActivityIndicator,
   StyleSheet, Switch, TextInput,
@@ -16,9 +16,13 @@ import { runPrerequisiteCheck, PrerequisiteCheck } from '@/services/compilerServ
 import { useSystemCheck } from '@/hooks/useSystemCheck';
 import { useSettings } from '@/hooks/useSettings';
 import { fetchProjects, deleteProject, exportProject, SavedProject } from '@/services/projectService';
+import {
+  fetchWandboxCompilers, getLangAvailability, getAvailabilityMap,
+  getCacheAge, isCacheStale, getWandboxCompilers,
+} from '@/services/wandboxService';
 import { useAlert } from '@/template';
 
-type Tab = 'theme' | 'tools' | 'langs' | 'check' | 'projects' | 'release' | 'git' | 'crypto' | 'pkg' | 'remote' | 'about';
+type Tab = 'theme' | 'tools' | 'langs' | 'check' | 'wandbox' | 'projects' | 'release' | 'git' | 'crypto' | 'pkg' | 'remote' | 'about';
 type HWMode = 'auto' | 'hw+' | 'hw' | 'sw';
 type DisplayMode = 'auto' | 'x11' | 'wayland' | 'xwayland';
 
@@ -27,6 +31,11 @@ export default function SettingsScreen() {
   const [tab, setTab] = useState<Tab>('theme');
   const [prereqs, setPrereqs] = useState<PrerequisiteCheck[]>([]);
   const [checking, setChecking] = useState(false);
+  const [wandboxLoading, setWandboxLoading] = useState(false);
+  const [wandboxAvailMap, setWandboxAvailMap] = useState<Map<string, any>>(new Map());
+  const [wandboxAge, setWandboxAge] = useState('not fetched');
+  const [wandboxOnline, setWandboxOnline] = useState<boolean | null>(null);
+  const [wandboxFilter, setWandboxFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [fontCategory, setFontCategory] = useState('System Mono');
@@ -41,6 +50,22 @@ export default function SettingsScreen() {
 
   useEffect(() => { sys.refresh(); }, []);
   useEffect(() => { if (tab === 'projects') loadProjects(); }, [tab]);
+  useEffect(() => { if (tab === 'wandbox') loadWandbox(); }, [tab]);
+
+  const loadWandbox = useCallback(async () => {
+    setWandboxLoading(true);
+    try {
+      await fetchWandboxCompilers();
+      const map = getAvailabilityMap();
+      setWandboxAvailMap(map);
+      setWandboxAge(getCacheAge());
+      setWandboxOnline(Array.from(map.values()).some((v: any) => v.available));
+    } catch {
+      setWandboxOnline(false);
+    } finally {
+      setWandboxLoading(false);
+    }
+  }, []);
 
   const loadProjects = async () => {
     setProjectsLoading(true);
@@ -62,6 +87,7 @@ export default function SettingsScreen() {
     { id: 'tools',    label: 'Tools',     icon: 'build' },
     { id: 'langs',    label: 'Languages', icon: 'download' },
     { id: 'check',    label: 'Check',     icon: 'verified' },
+    { id: 'wandbox',  label: 'Wandbox',   icon: 'cloud' },
     { id: 'projects', label: 'Projects',  icon: 'folder' },
     { id: 'release',  label: 'Release',   icon: 'rocket-launch' },
     { id: 'git',      label: 'Git/VCS',   icon: 'code' },
@@ -462,6 +488,109 @@ export default function SettingsScreen() {
               </View>
             </View>
           ))}
+        </ScrollView>
+      )}
+
+      {/* ── WANDBOX ──────────────────────────────────────────────────────── */}
+      {tab === 'wandbox' && (
+        <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.sectionHead}>
+            <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Wandbox Compiler Validator</Text>
+            <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
+              Real-time availability check from wandbox.org/api/list.json{"\n"}
+              {"● "}{"= available on Wandbox · "}{"◌ = local engine only"}
+            </Text>
+          </View>
+
+          {/* Status bar */}
+          <View style={[styles.hwCard, {
+            backgroundColor: wandboxOnline === true ? '#00ff88' + '11' : wandboxOnline === false ? '#ff5555' + '11' : activeTheme.bgElevated,
+            borderColor: wandboxOnline === true ? '#00ff88' + '44' : wandboxOnline === false ? '#ff5555' + '44' : activeTheme.border,
+          }]}>
+            <MaterialIcons
+              name={wandboxOnline === true ? 'cloud-done' : wandboxOnline === false ? 'cloud-off' : 'cloud-queue'}
+              size={18}
+              color={wandboxOnline === true ? '#00ff88' : wandboxOnline === false ? '#ff5555' : activeTheme.textMuted}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.hwLabel, { color: wandboxOnline === true ? '#00ff88' : activeTheme.text }]}>
+                Wandbox API: {wandboxOnline === true ? 'Online' : wandboxOnline === false ? 'Offline' : 'Unknown'}
+              </Text>
+              <Text style={[styles.hwDesc, { color: activeTheme.textMuted }]}>
+                Cache: {wandboxAge} · {Array.from(wandboxAvailMap.values()).filter((v: any) => v.available).length} / {wandboxAvailMap.size} languages available
+              </Text>
+            </View>
+            <Pressable onPress={loadWandbox} disabled={wandboxLoading}
+              style={[styles.prereqIcon, { backgroundColor: activeTheme.bgElevated }]}>
+              {wandboxLoading
+                ? <ActivityIndicator size="small" color={activeTheme.primary} />
+                : <MaterialIcons name="refresh" size={18} color={activeTheme.primary} />}
+            </Pressable>
+          </View>
+
+          {/* Filter chips */}
+          <View style={[styles.toolkitGrid, { marginTop: Spacing.sm, marginBottom: Spacing.sm }]}>
+            {(['all', 'available', 'unavailable'] as const).map(f => (
+              <Pressable key={f} onPress={() => setWandboxFilter(f)}
+                style={[styles.toolkitChip, {
+                  backgroundColor: wandboxFilter === f ? (f === 'available' ? '#00ff88' + '22' : f === 'unavailable' ? '#ff5555' + '22' : activeTheme.primary + '22') : activeTheme.bgElevated,
+                  borderColor: wandboxFilter === f ? (f === 'available' ? '#00ff88' : f === 'unavailable' ? '#ff5555' : activeTheme.primary) : activeTheme.border,
+                }]}>
+                <View style={[{
+                  width: 7, height: 7, borderRadius: 4,
+                  backgroundColor: f === 'available' ? '#00ff88' : f === 'unavailable' ? '#ff5555' : activeTheme.primary,
+                }]} />
+                <Text style={[styles.toolkitText, {
+                  color: wandboxFilter === f ? (f === 'available' ? '#00ff88' : f === 'unavailable' ? '#ff5555' : activeTheme.primary) : activeTheme.textMuted,
+                }]}>
+                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                  {f === 'available' ? ` (${Array.from(wandboxAvailMap.values()).filter((v: any) => v.available).length})` : ''}
+                  {f === 'unavailable' ? ` (${Array.from(wandboxAvailMap.values()).filter((v: any) => !v.available).length})` : ''}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {wandboxLoading && wandboxAvailMap.size === 0 ? (
+            <ActivityIndicator color={activeTheme.primary} style={{ marginTop: 24 }} />
+          ) : (
+            Array.from(wandboxAvailMap.entries())
+              .filter(([_, v]: [string, any]) => {
+                if (wandboxFilter === 'available') return v.available;
+                if (wandboxFilter === 'unavailable') return !v.available;
+                return true;
+              })
+              .map(([langId, info]: [string, any]) => {
+                const lang = LANGUAGES_ALL.find(l => l.id === langId);
+                const compilers = getWandboxCompilers(langId);
+                return (
+                  <View key={langId} style={[styles.prereqRow, { borderBottomColor: activeTheme.border }]}>
+                    <View style={[styles.prereqIcon, {
+                      backgroundColor: info.available ? '#00ff88' + '22' : '#ff5555' + '22',
+                    }]}>
+                      <MaterialIcons
+                        name={info.available ? 'check-circle' : 'radio-button-unchecked'}
+                        size={18}
+                        color={info.available ? '#00ff88' : '#ff5555'}
+                      />
+                    </View>
+                    <View style={styles.prereqInfo}>
+                      <View style={styles.prereqNameRow}>
+                        <Text style={[styles.prereqName, { color: activeTheme.text }]}>{lang?.name ?? langId}</Text>
+                        {info.compiler && (
+                          <Text style={[styles.prereqVer, { color: activeTheme.textMuted }]}>{info.compiler}</Text>
+                        )}
+                      </View>
+                      <Text style={[styles.prereqPath, { color: activeTheme.textMuted }]}>
+                        {info.available
+                          ? `Wandbox: ${compilers.length > 0 ? compilers.slice(0, 3).join(', ') : info.compiler ?? 'available'}`
+                          : 'Local UOC engine only — Wandbox not available'}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })
+          )}
         </ScrollView>
       )}
 
