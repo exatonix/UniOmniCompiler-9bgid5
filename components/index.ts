@@ -13,6 +13,7 @@ export { ReleaseBuilder } from './feature/ReleaseBuilder';
 export { TestRunner } from './feature/TestRunner';
 export { DebuggerPanel } from './feature/DebuggerPanel';
 export { FileBrowser } from './feature/FileBrowser';
+export { FileBrowserPanel } from './feature/FileBrowserPanel';
 export { MakefileBuilder } from './feature/MakefileBuilder';
 export { GitPanel } from './feature/GitPanel';
 export { CryptoExport } from './feature/CryptoExport';

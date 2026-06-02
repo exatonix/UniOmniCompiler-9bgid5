@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AlertProvider } from '@/template';
 import { SettingsProvider } from '@/contexts/SettingsContext';
 import { HistoryProvider } from '@/contexts/HistoryContext';
+import { BookmarksProvider } from '@/contexts/BookmarksContext';
 
 export default function RootLayout() {
   return (
@@ -11,9 +12,11 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <SettingsProvider>
           <HistoryProvider>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-            </Stack>
+            <BookmarksProvider>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+              </Stack>
+            </BookmarksProvider>
           </HistoryProvider>
         </SettingsProvider>
       </SafeAreaProvider>

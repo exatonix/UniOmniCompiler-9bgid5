@@ -12,6 +12,8 @@ const STUB_MAP = {
   'expo-linear-gradient':path.resolve(__dirname, 'stubs/expo-linear-gradient.js'),
   'expo-font':           path.resolve(__dirname, 'stubs/expo-font.js'),
   'expo-notifications':  path.resolve(__dirname, 'stubs/expo-notifications.js'),
+  'expo-document-picker':path.resolve(__dirname, 'stubs/expo-document-picker.js'),
+  'expo-file-system':    path.resolve(__dirname, 'stubs/expo-file-system.js'),
 };
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {

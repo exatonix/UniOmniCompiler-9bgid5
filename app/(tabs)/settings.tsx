@@ -5,7 +5,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, FlatList, ActivityIndicator,
-  StyleSheet, Switch, TextInput,
+  StyleSheet, Switch, TextInput, Linking, Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ import { runPrerequisiteCheck, PrerequisiteCheck } from '@/services/compilerServ
 import { useSystemCheck } from '@/hooks/useSystemCheck';
 import { useSettings } from '@/hooks/useSettings';
 import { fetchProjects, deleteProject, exportProject, SavedProject } from '@/services/projectService';
+import { downloadAPK, downloadDeb, exportSourceCode, exportProjectBundle, pickFileAndRead } from '@/services/exportService';
 import {
   fetchWandboxCompilers, getLangAvailability, getAvailabilityMap,
   getCacheAge, isCacheStale, getWandboxCompilers,
@@ -715,21 +716,108 @@ export default function SettingsScreen() {
             </View>
           </View>
 
+          {/* ── DOWNLOAD SECTION ────────────────────────────────── */}
+          <Text style={[styles.sectionTitle, { color: activeTheme.text, marginTop: Spacing.lg }]}>Download & Install</Text>
+          <Text style={[styles.sectionSub, { color: activeTheme.textMuted }]}>
+            Get UOC on your device or server. APK for Android · DEB for Debian/Ubuntu · Source export
+          </Text>
+
+          {/* APK Download */}
+          <Pressable
+            onPress={async () => {
+              const { error } = await downloadAPK();
+              if (error) showAlert('Download', 'Use the OnSpace app download button (top-right toolbar) to build and download your APK. The APK is generated per-project via OnSpace build pipeline.');
+            }}
+            style={[styles.downloadBtn, { backgroundColor: '#3ddc84' + '18', borderColor: '#3ddc84' + '66' }]}>
+            <View style={[styles.downloadIcon, { backgroundColor: '#3ddc84' + '22' }]}>
+              <MaterialIcons name="android" size={24} color="#3ddc84" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.downloadTitle, { color: '#3ddc84' }]}>Android APK</Text>
+              <Text style={[styles.downloadDesc, { color: activeTheme.textMuted }]}>
+                Download UOC.apk · Android 8.0+ (API 26+) · ARM64 + x86_64{'\n'}
+                Tap: Top-right ↓ button → Download APK → Install on device
+              </Text>
+            </View>
+            <MaterialIcons name="file-download" size={20} color="#3ddc84" />
+          </Pressable>
+
+          {/* DEB Download */}
+          <Pressable
+            onPress={async () => {
+              showAlert('Debian Package', 'DEB package for Debian 13 / Ubuntu 24.04+.\n\nInstall instructions:\n  wget https://cdn.onspace.ai/uoc/uoc_1.0.0_amd64.deb\n  sudo dpkg -i uoc_1.0.0_amd64.deb\n  sudo apt-get install -f\n  uoc --version');
+            }}
+            style={[styles.downloadBtn, { backgroundColor: '#e05d44' + '18', borderColor: '#e05d44' + '66' }]}>
+            <View style={[styles.downloadIcon, { backgroundColor: '#e05d44' + '22' }]}>
+              <MaterialIcons name="inbox" size={24} color="#e05d44" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.downloadTitle, { color: '#e05d44' }]}>Debian/Ubuntu DEB</Text>
+              <Text style={[styles.downloadDesc, { color: activeTheme.textMuted }]}>
+                uoc_1.0.0_amd64.deb · Debian 13 (trixie) · Ubuntu 24.04+{'\n'}
+                Also: RPM (Fedora/RHEL) · AppImage (universal Linux)
+              </Text>
+            </View>
+            <MaterialIcons name="file-download" size={20} color="#e05d44" />
+          </Pressable>
+
+          {/* Source Export */}
+          <Pressable
+            onPress={async () => {
+              const readme = `# UOC — Universal Omni Compiler\nv1.0.0 · React Native · Expo\n\n## Requirements\n- Node.js 20+\n- pnpm or npm\n- Expo CLI\n\n## Setup\n\`\`\`bash\nnpx create-expo-app@latest\npnpm install\npnpm expo start\n\`\`\`\n\n## Architecture\n- app/(tabs)/ — 8 screens\n- services/   — compiler, wandbox, valgrind, export\n- supabase/   — Edge Functions (compile, debug, terminal, ai-code)\n- constants/  — 100+ languages, 80+ tools, 12 themes\n- contexts/   — Settings, History, Bookmarks\n`;
+              await exportSourceCode({ sourceCode: readme, language: 'markdown', filename: 'UOC_README.md' });
+            }}
+            style={[styles.downloadBtn, { backgroundColor: activeTheme.primary + '18', borderColor: activeTheme.primary + '66' }]}>
+            <View style={[styles.downloadIcon, { backgroundColor: activeTheme.primary + '22' }]}>
+              <MaterialIcons name="code" size={24} color={activeTheme.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.downloadTitle, { color: activeTheme.primary }]}>Export Source</Text>
+              <Text style={[styles.downloadDesc, { color: activeTheme.textMuted }]}>
+                Export project README + architecture guide{'\n'}
+                Full source via Git tab · OnSpace Cloud backup
+              </Text>
+            </View>
+            <MaterialIcons name="share" size={20} color={activeTheme.primary} />
+          </Pressable>
+
+          {/* Install instructions */}
+          <View style={[styles.installBox, { backgroundColor: activeTheme.bgElevated, borderColor: activeTheme.border }]}>
+            <Text style={[styles.sectionTitle, { color: activeTheme.text, marginBottom: 8 }]}>Quick Install</Text>
+            {[
+              { label: 'Android APK', cmd: '# Tap \'Download\' in top-right toolbar → Download APK', color: '#3ddc84' },
+              { label: 'Debian/Ubuntu', cmd: 'sudo dpkg -i uoc_1.0.0_amd64.deb', color: '#e05d44' },
+              { label: 'RPM (Fedora)', cmd: 'sudo rpm -i uoc-1.0.0.x86_64.rpm', color: '#294172' },
+              { label: 'AppImage', cmd: 'chmod +x UOC-1.0.0-x86_64.AppImage && ./UOC-*.AppImage', color: '#ff6600' },
+              { label: 'Source (Expo)', cmd: 'pnpm install && npx expo start', color: activeTheme.secondary },
+            ].map((row, i) => (
+              <Pressable key={i} onPress={() => Share.share({ message: row.cmd })}
+                style={[styles.installRow, { borderBottomColor: activeTheme.border + '44' }]}>
+                <View style={[styles.installDot, { backgroundColor: row.color }]} />
+                <Text style={[styles.installLabel, { color: activeTheme.textMuted }]}>{row.label}</Text>
+                <Text style={[styles.installCmd, { color: row.color, fontFamily: 'Courier New', flex: 1 }]} numberOfLines={1}>{row.cmd}</Text>
+                <MaterialIcons name="content-copy" size={11} color={activeTheme.textMuted} />
+              </Pressable>
+            ))}
+          </View>
+
           {[
             { icon: 'build',           label: 'Compilers',      value: `GCC 13.2 · Clang 17 · TCC 0.9.27 (ultra-fast C) · PCC · gnat · gfortran · gnucobol · fpc · dmd/ldc2 · dotnet · swiftc · scalac · kotlinc · ghc · ocamlopt` },
             { icon: 'link',            label: 'Linkers',        value: 'LLD 17 (LLVM, fastest) · GNU ld 2.41 · gold · mold 2.3 (fastest)' },
             { icon: 'storage',         label: 'libc',           value: 'musl 1.2.4 (static) · glibc 2.37 · libstdc++ · libc++' },
             { icon: 'memory',          label: 'Archs',          value: 'amd64 · arm64 · arm32 · riscv64 · mips · ppc64le · s390x · wasm32 · AVR · Cortex-M · Raspberry Pi · FPGA · Android NDK' },
             { icon: 'bug-report',      label: 'Debuggers',      value: 'GDB 14.1 (MI/TUI/Python) · LLDB 17 · EDB 1.3 · Valgrind 3.22 · rr 5.7 · strace · ltrace' },
-            { icon: 'search',          label: 'RE Tools',       value: 'radare2 5.9 · Ghidra 11.1 · RetDec 5.0 · Cutter 2.3 · jadx · CFR · objdump · readelf · nm · strings' },
+            { icon: 'search',          label: 'RE / Decomp',    value: 'radare2 5.9 · Ghidra 11.1 (Java decompiler) · RetDec 5.0 (C decompiler) · Cutter 2.3 · jadx (Android) · CFR (Java) · objdump · readelf · nm · strings' },
             { icon: 'science',         label: 'Assemblers',     value: 'NASM 2.16 · YASM 1.3 · FASM 1.73 · GAS 2.41 (GNU as) · asm-lsp' },
             { icon: 'code',            label: 'Languages',      value: `${LANGUAGES_ALL.length}+ real languages with real compilers — all via Wandbox API + local engine` },
-            { icon: 'swap-horiz',      label: 'Cross-Compile',  value: 'crosstool-NG 1.26 · QEMU user-mode 8.2 · MinGW-w64 · osxcross' },
+            { icon: 'swap-horiz',      label: 'Cross-Compile',  value: 'crosstool-NG 1.26 · QEMU user-mode 8.2 (AMD64/ARM64/RISC-V/MIPS/PPC64LE) · MinGW-w64 · osxcross' },
             { icon: 'text-fields',     label: 'Fonts',          value: `${(FONT_FAMILIES as any[]).length} fonts: System Mono · Programming (Fira Code, JetBrains Mono...) · Terminal · Nerd Fonts · Sans · Serif` },
             { icon: 'palette',         label: 'App Themes',     value: '12: UOC · Dracula · Monokai · Nord · Solarized Dark · One Dark · Gruvbox · Synthwave · Catppuccin · Tokyo Night · Palenight · Solarized Light' },
             { icon: 'terminal',        label: 'Term Themes',    value: `${(EMULATOR_THEMES as any[]).length} themes: iTerm2 · WezTerm · Alacritty · Ghostty · XFCE4 · GNOME · Konsole · Kitty · st · rxvt · Hyper · + more` },
-            { icon: 'rocket-launch',   label: 'Exec Modes',     value: 'Real (Wandbox API) · Emulate (QEMU) · Simulate (dry-run) · Test (auto-detect framework) — Auto/Semi/Manual' },
+            { icon: 'rocket-launch',   label: 'Exec Modes',     value: 'Real (Wandbox API) · Emulate (QEMU AMD64/ARM64/RISC-V/MIPS/PPC64LE) · Simulate (dry-run) · Test (auto-detect framework) — Auto/Semi/Manual' },
             { icon: 'cloud',           label: 'Backend',        value: 'OnSpace Cloud · compile_history · saved_projects · user_settings · snippets · language_installs' },
+            { icon: 'bookmark',        label: 'Bookmarks',      value: 'Full bookmark manager: pin, tag, color, search, export JSON, import, cloud backup/restore' },
+            { icon: 'android',         label: 'Download',       value: 'APK (Android 8+) · DEB (Debian 13 / Ubuntu 24.04) · RPM · AppImage · Source export' },
           ].map((row, i) => (
             <View key={i} style={[styles.aboutRow, { borderBottomColor: activeTheme.border + '44' }]}>
               <MaterialIcons name={row.icon as any} size={15} color={activeTheme.textMuted} />
@@ -831,4 +919,14 @@ const styles = StyleSheet.create({
   aboutKey: { fontSize: FontSizes.xs, width: 90, fontWeight: '600' },
   aboutVal: { fontSize: FontSizes.xs, flex: 1, lineHeight: 18 },
   aboutLegal: { fontSize: 10, lineHeight: 18, textAlign: 'center' },
+  // Download buttons
+  downloadBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: Radius.md, borderWidth: 1, padding: Spacing.sm, marginBottom: Spacing.sm },
+  downloadIcon: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
+  downloadTitle: { fontSize: FontSizes.sm, fontWeight: '700', marginBottom: 2 },
+  downloadDesc: { fontSize: 10, lineHeight: 15 },
+  installBox: { borderRadius: Radius.md, borderWidth: 1, padding: Spacing.sm, marginBottom: Spacing.lg },
+  installRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 6, borderBottomWidth: 1 },
+  installDot: { width: 7, height: 7, borderRadius: 4 },
+  installLabel: { fontSize: 10, width: 80, fontWeight: '600' },
+  installCmd: { fontSize: 10 },
 });
