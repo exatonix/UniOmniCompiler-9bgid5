@@ -115,7 +115,7 @@
     "dedent": "^0.7.0",
     "es6-error": "^4.1.1",
     "graphql": "^15.3.0",
-    "immutable": "^4.0.0",
+    "immutable": "^4.3.9",
     "path-to-regexp": "^1.9.0",
     "prop-types": "^15.7.2",
     "querystring": "^0.2.0",
@@ -144,7 +144,7 @@
     "@react-native-clipboard/clipboard": "^1.16.3"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2",
+    "@babel/core": "^7.29.6",
     "@types/react": "~19.0.10",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~9.2.0",
